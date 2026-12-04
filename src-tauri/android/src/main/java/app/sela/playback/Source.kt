@@ -60,10 +60,32 @@ internal object Source {
         return JSONArray().also { rows -> info.relatedItems.filterIsInstance<StreamInfoItem>()
             .take(40).forEach { track(it)?.let(rows::put) } }
     }
-    data class Resolved(val uri: String, val mime: String?, val artwork: String?, val related: List<JSONObject>)
+    data class Resolved(
+        val uri: String,
+        val mime: String?,
+        val artwork: String?,
+        val artworkData: ByteArray?,
+        val related: List<JSONObject>,
+    )
+    private fun fetchArtwork(url: String?): ByteArray? {
+        if (url.isNullOrBlank() || !url.startsWith("https://")) return null
+        return runCatching {
+            val req = okhttp3.Request.Builder().url(url).header("User-Agent", "Mozilla/5.0").build()
+            client.newCall(req).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val body = response.body ?: return@use null
+                val limit = 2L * 1024 * 1024
+                if (body.contentLength() > limit) return@use null
+                val source = body.source()
+                if (source.request(limit + 1)) return@use null
+                val bytes = source.readByteArray()
+                bytes.takeIf { it.isNotEmpty() }
+            }
+        }.getOrNull()
+    }
     fun resolve(track: JSONObject): Resolved {
         val id = track.getString("id")
-        if (Uri.parse(id).scheme == "content") return Resolved(id, null, null, emptyList())
+        if (Uri.parse(id).scheme == "content") return Resolved(id, null, null, null, emptyList())
         require(id.matches(Regex("[A-Za-z0-9_-]{11}"))) { "ID video tidak valid" }
         val info = try { StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id") }
             catch (failure: Exception) { throw IOException("Ekstraksi sumber gagal (${failure.javaClass.simpleName})") }
@@ -73,7 +95,14 @@ internal object Source {
             ?: info.dashMpdUrl.takeIf { it.startsWith("https://") }
             ?: throw IOException("Tidak ada stream audio yang didukung")
         val mime = if (audio != null) audio.format?.mimeType else if (uri == info.hlsUrl) "application/x-mpegURL" else "application/dash+xml"
-        return Resolved(uri, mime, info.thumbnails.firstOrNull()?.url,
+        val fallbackThumb = "https://i.ytimg.com/vi/$id/hqdefault.jpg"
+        val artworkUrl = info.thumbnails
+            .filter { it.url.startsWith("https://") }
+            .maxByOrNull { it.width * it.height }
+            ?.url
+            ?: fallbackThumb
+        val artworkBytes = fetchArtwork(artworkUrl) ?: if (artworkUrl != fallbackThumb) fetchArtwork(fallbackThumb) else null
+        return Resolved(uri, mime, artworkUrl, artworkBytes,
             info.relatedItems.filterIsInstance<StreamInfoItem>().mapNotNull(::track))
     }
 }

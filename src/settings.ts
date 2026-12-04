@@ -30,13 +30,39 @@ export type AppSettings = {
 };
 let saved: AppSettings | null = null;
 let request: Promise<AppSettings> | null = null;
+function accentLuminance(hex: string): number {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return 0.7;
+  const n = parseInt(m[1], 16);
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+}
+function readableAccent(hex: string): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return "#a8ccf0";
+  const n = parseInt(m[1], 16);
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  if (Math.max(r, g, b) < 48) return "#a8ccf0";
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  if (luminance >= 0.28) return hex;
+  const lift = (c: number) => Math.round(c + (234 - c) * 0.52);
+  return `#${((lift(r) << 16) | (lift(g) << 8) | lift(b)).toString(16).padStart(6, "0")}`;
+}
 export function applySettings(settings: AppSettings) {
   saved = settings;
   setLanguage(settings.language);
   const a = settings.appearance,
     root = document.documentElement;
+  const effectiveAccent = readableAccent(a.accent);
+  const onAccent = accentLuminance(effectiveAccent) >= 0.52 ? "#0f1729" : "#eaf1fb";
   for (const [key, value] of Object.entries({
-    "--accent": a.accent,
+    "--accent": effectiveAccent,
+    "--on-accent": onAccent,
+    "--bg": a.background,
     "--canvas": a.background,
     "--glass-blur": `${a.blur}px`,
     "--panel-opacity": String(a.opacity),
@@ -56,7 +82,28 @@ export function useSettings() {
     const changed = () => setSettings(saved);
     window.addEventListener("settings-changed", changed);
     request ??= invoke<AppSettings>("get_app_settings")
-      .then((value) => {
+      .then(async (value) => {
+        if (
+          localStorage.getItem("sela-navy-theme-v1") !== "1" &&
+          value.appearance.accent.toLowerCase() === "#fa2d48" &&
+          value.appearance.background.toLowerCase() === "#1f1f1f"
+        ) {
+          const migrated: AppSettings = {
+            ...value,
+            appearance: {
+              ...value.appearance,
+              accent: "#a8ccf0",
+              background: "#0f1729",
+            },
+          };
+          localStorage.setItem("sela-navy-theme-v1", "1");
+          const savedResult = await invoke<AppSettings>("save_app_settings", {
+            settings: migrated,
+          }).catch(() => migrated);
+          applySettings(savedResult);
+          return savedResult;
+        }
+        localStorage.setItem("sela-navy-theme-v1", "1");
         applySettings(value);
         return value;
       })

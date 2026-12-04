@@ -51,6 +51,8 @@ pub fn discord_update(
         .set_activity(payload)
         .map_err(|_| "Aktivitas Discord gagal diperbarui".into())
 }
+const DOWNLOAD_URL: &str = "https://selamusic.rifaldi.my.id/";
+
 fn build_activity(
     title: String,
     artist: String,
@@ -77,6 +79,7 @@ fn build_activity(
     let title: String = title.chars().take(128).collect();
     let artist: String = artist.chars().take(128).collect();
     let image = format!("https://i.ytimg.com/vi/{video_id}/hqdefault.jpg");
+    let song_url = format!("https://music.youtube.com/watch?v={video_id}");
     let status = if paused {
         format!(
             "{} · {artist}",
@@ -85,12 +88,24 @@ fn build_activity(
     } else {
         artist
     };
+    let download_label = if indonesian {
+        "Unduh Sela"
+    } else {
+        "Download Sela"
+    };
     let mut payload = activity::Activity::new()
         .activity_type(activity::ActivityType::Listening)
         .status_display_type(activity::StatusDisplayType::Details)
         .details(title.clone())
+        .details_url(song_url.clone())
         .state(status)
-        .assets(activity::Assets::new().large_image(image).large_text(title));
+        .assets(
+            activity::Assets::new()
+                .large_image(image)
+                .large_text(title)
+                .large_url(song_url),
+        )
+        .buttons(vec![activity::Button::new(download_label, DOWNLOAD_URL)]);
     if !paused {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -124,12 +139,22 @@ mod tests {
             let json = serde_json::to_value(payload).unwrap();
             assert_eq!(json["type"], 2);
             assert_eq!(json["details"], "Song");
+            assert_eq!(
+                json["details_url"],
+                "https://music.youtube.com/watch?v=dQw4w9WgXcQ"
+            );
             assert_eq!(json["status_display_type"], 2);
             assert_eq!(
                 json["assets"]["large_image"],
                 "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"
             );
             assert_eq!(json["assets"]["large_text"], "Song");
+            assert_eq!(
+                json["assets"]["large_url"],
+                "https://music.youtube.com/watch?v=dQw4w9WgXcQ"
+            );
+            assert_eq!(json["buttons"][0]["label"], "Download Sela");
+            assert_eq!(json["buttons"][0]["url"], "https://selamusic.rifaldi.my.id/");
             if paused {
                 assert!(json.get("timestamps").is_none());
             } else {

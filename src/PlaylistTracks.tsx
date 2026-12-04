@@ -10,6 +10,7 @@ export function PlaylistTracks({
   const { t: tr, locale } = useTranslation();
   const [entries, setEntries] = useState<Entry[]>([]),
     [error, setError] = useState(""),
+    [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false),
     [loading, setLoading] = useState(true),
     [playing, setPlaying] = useState(playback.loading);
@@ -64,6 +65,50 @@ export function PlaylistTracks({
       setBusy(false);
     }
   }
+  async function sortBy(by: "title" | "artist" | "newest") {
+    if (busy || entries.length < 2) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const next = await invoke<Entry[]>("sort_playlist", {
+        playlistId: playlist.id,
+        by,
+      });
+      setEntries(next);
+      setNotice(tr("Urutan playlist diperbarui."));
+      window.dispatchEvent(new Event("library-changed"));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function deduplicate() {
+    if (busy || entries.length < 2) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const removed = await invoke<number>("deduplicate_playlist", {
+        playlistId: playlist.id,
+      });
+      const rows = await invoke<Entry[]>("playlist_tracks", {
+        playlistId: playlist.id,
+      });
+      setEntries(rows);
+      setNotice(
+        removed > 0
+          ? tr("{count} lagu duplikat dihapus.", { count: removed })
+          : tr("Tidak ada lagu duplikat di playlist ini."),
+      );
+      if (removed > 0) window.dispatchEvent(new Event("library-changed"));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <section
       className="playlist-detail"
@@ -82,26 +127,68 @@ export function PlaylistTracks({
           </div>
         )}
         <div>
-          <p>{tr("Playlist pribadi")}</p>
+          <p className="playlist-hero-eyebrow">{tr("Playlist pribadi")}</p>
           <h2>{playlist.name}</h2>
           <p>
             {tr("{count} lagu · tersimpan di perangkat", {
               count: entries.length,
             })}
           </p>
-          <button
-            className="playlist-play-all"
-            disabled={!entries.length || playing || busy || loading}
-            onClick={() =>
-              void playPlaylist(playlist.id)
-                .then(() => setError(""))
-                .catch((e) => setError(errorText(e)))
-            }
-          >
-            {tr("Putar semua")}
-          </button>
+          <div className="playlist-hero-actions">
+            <button
+              className="playlist-play-all"
+              disabled={!entries.length || playing || busy || loading}
+              onClick={() =>
+                void playPlaylist(playlist.id)
+                  .then(() => setError(""))
+                  .catch((e) => setError(errorText(e)))
+              }
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M8 5v14l11-7z" />
+              </svg>
+              {tr("Putar semua")}
+            </button>
+            {entries.length >= 2 && (
+              <div className="playlist-organize-bar">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void sortBy("title")}
+                >
+                  {tr("Urutkan A–Z")}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void sortBy("artist")}
+                >
+                  {tr("Urutkan Artis")}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void sortBy("newest")}
+                >
+                  {tr("Terbaru")}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void deduplicate()}
+                >
+                  {tr("Hapus duplikat")}
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
+      {notice && (
+        <p className="home-notice" role="status">
+          {notice}
+        </p>
+      )}
       {loading ? (
         <p role="status">{tr("Memuat lagu…")}</p>
       ) : (
@@ -163,6 +250,53 @@ export function PlaylistTracks({
                   onClick={() => void move(index, index + 1)}
                 >
                   {tr("Pindah ke bawah")}
+                </button>
+                <button
+                  onClick={async (event) => {
+                    const menu = event.currentTarget.closest("details");
+                    if (menu) menu.open = false;
+                    try {
+                      setNotice(
+                        tr("Menyiapkan radio dari “{title}”…", {
+                          title: entry.track.title,
+                        }),
+                      );
+                      const radioEntries = await invoke<Entry[]>("start_song_radio", {
+                        track: entry.track,
+                      });
+                      window.dispatchEvent(new Event("queue-changed"));
+                      if (radioEntries[0]) {
+                        await playTrack(
+                          radioEntries[0].track,
+                          radioEntries[0].entry_id,
+                        );
+                      }
+                      setNotice(
+                        tr("Radio dimulai dari “{title}” ({count} lagu).", {
+                          title: entry.track.title,
+                          count: radioEntries.length,
+                        }),
+                      );
+                    } catch (e) {
+                      setError(errorText(e));
+                    }
+                  }}
+                >
+                  {tr("Mulai radio dari lagu ini")}
+                </button>
+                <button
+                  onClick={async (event) => {
+                    const menu = event.currentTarget.closest("details");
+                    if (menu) menu.open = false;
+                    try {
+                      await invoke("enqueue_next", { track: entry.track });
+                      window.dispatchEvent(new Event("queue-changed"));
+                    } catch (e) {
+                      setError(errorText(e));
+                    }
+                  }}
+                >
+                  {tr("Putar berikutnya")}
                 </button>
                 <button
                   onClick={async () => {

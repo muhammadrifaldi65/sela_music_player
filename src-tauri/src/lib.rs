@@ -1,3 +1,5 @@
+#[cfg(not(target_os = "android"))]
+mod audio_fx;
 mod community;
 #[cfg(not(target_os = "android"))]
 mod data_management;
@@ -17,13 +19,15 @@ mod mobile;
 mod native_store;
 #[cfg(not(target_os = "android"))]
 mod player;
+mod playlist_import;
 mod preferences;
 mod queue;
-#[cfg(not(target_os = "android"))]
 mod recommendations;
 #[cfg(not(target_os = "android"))]
 mod scrobbling;
 mod settings;
+#[cfg(not(target_os = "android"))]
+mod smtc;
 #[cfg(not(target_os = "android"))]
 mod video_surface;
 #[cfg(not(target_os = "android"))]
@@ -109,6 +113,23 @@ fn reorder_tracks(
     library::reorder(&mut db, playlist_id, ids)
 }
 #[tauri::command]
+fn sort_playlist(
+    playlist_id: i64,
+    by: String,
+    store: tauri::State<Store>,
+) -> Result<Vec<library::Entry>, String> {
+    let mut db = store.0.lock().map_err(|e| e.to_string())?;
+    library::sort(&mut db, playlist_id, &by)
+}
+#[tauri::command]
+fn deduplicate_playlist(
+    playlist_id: i64,
+    store: tauri::State<Store>,
+) -> Result<usize, String> {
+    let mut db = store.0.lock().map_err(|e| e.to_string())?;
+    library::deduplicate(&mut db, playlist_id)
+}
+#[tauri::command]
 fn remove_track(entry_id: i64, store: tauri::State<Store>) -> Result<(), String> {
     store
         .0
@@ -171,6 +192,55 @@ async fn enqueue(
     };
     sync_queue(&app, &store).await?;
     Ok(id)
+}
+#[tauri::command]
+async fn enqueue_next(
+    track: library::Track,
+    store: tauri::State<'_, Store>,
+    app: tauri::AppHandle,
+) -> Result<i64, String> {
+    let id = {
+        let mut db = store.0.lock().map_err(|e| e.to_string())?;
+        queue::insert_next(&mut db, track)?
+    };
+    sync_queue(&app, &store).await?;
+    Ok(id)
+}
+#[tauri::command]
+async fn shuffle_queue(
+    store: tauri::State<'_, Store>,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    {
+        let mut db = store.0.lock().map_err(|e| e.to_string())?;
+        queue::shuffle_upcoming(&mut db)?;
+    }
+    sync_queue(&app, &store).await
+}
+#[tauri::command]
+async fn start_song_radio(
+    track: library::Track,
+    store: tauri::State<'_, Store>,
+    app: tauri::AppHandle,
+) -> Result<Vec<library::Entry>, String> {
+    let candidates = recommendations::radio(&track.id).await?;
+    let mut tracks = vec![track.clone()];
+    let mut seen = std::collections::HashSet::new();
+    seen.insert(track.id.clone());
+    for candidate in candidates {
+        if seen.insert(candidate.id.clone()) {
+            tracks.push(candidate);
+            if tracks.len() >= 25 {
+                break;
+            }
+        }
+    }
+    let entries = {
+        let mut db = store.0.lock().map_err(|e| e.to_string())?;
+        queue::replace_with_tracks(&mut db, &tracks)?
+    };
+    sync_queue(&app, &store).await?;
+    Ok(entries)
 }
 #[tauri::command]
 async fn reorder_queue(
@@ -295,20 +365,27 @@ pub fn run() {
         add_track,
         playlist_tracks,
         reorder_tracks,
+        sort_playlist,
+        deduplicate_playlist,
         remove_track,
         open_local,
         queue_entries,
         enqueue,
+        enqueue_next,
+        shuffle_queue,
+        start_song_radio,
         replace_queue_from_playlist,
         reorder_queue,
         remove_queue_entry,
         select_queue_entry,
         current_queue_entry,
         history::listening_history,
+        history::listening_stats,
         home::music_home,
         community::community_playlists,
         community::community_playlist_tracks,
         community::save_community_playlist,
+        playlist_import::import_external_playlist,
         lyrics::prepare_lyrics,
         lyrics::lyric_state,
         lyrics::select_lyric_provider,
@@ -324,6 +401,9 @@ pub fn run() {
         set_playback_options,
         set_video_mode,
         set_video_bounds,
+        get_audio_effects,
+        set_audio_effects,
+        set_mini_player,
         settings::get_app_settings,
         settings::get_settings_status,
         settings::save_app_settings,
@@ -355,20 +435,27 @@ pub fn run() {
         add_track,
         playlist_tracks,
         reorder_tracks,
+        sort_playlist,
+        deduplicate_playlist,
         remove_track,
         open_local,
         queue_entries,
         enqueue,
+        enqueue_next,
+        shuffle_queue,
+        start_song_radio,
         replace_queue_from_playlist,
         reorder_queue,
         remove_queue_entry,
         select_queue_entry,
         current_queue_entry,
         history::listening_history,
+        history::listening_stats,
         home::music_home,
         community::community_playlists,
         community::community_playlist_tracks,
         community::save_community_playlist,
+        playlist_import::import_external_playlist,
         lyrics::prepare_lyrics,
         lyrics::lyric_state,
         lyrics::select_lyric_provider,

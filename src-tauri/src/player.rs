@@ -32,6 +32,7 @@ struct EndFile {
 // libmpv's client API is thread-safe; callers serialize access through a Mutex.
 unsafe impl Send for Player {}
 impl Player {
+    #[allow(dead_code)]
     pub fn new(path: &Path) -> Result<Self, String> {
         Self::with_surface(path, None)
     }

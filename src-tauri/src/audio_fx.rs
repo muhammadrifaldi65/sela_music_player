@@ -1,0 +1,139 @@
+use rusqlite::{Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+
+pub const BAND_FREQS: [u32; 6] = [60, 230, 910, 3600, 7500, 14000];
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioEffects {
+    pub enabled: bool,
+    pub preset: String,
+    pub bands: [f64; 6],
+    pub normalize: bool,
+    pub speed: f64,
+}
+
+impl Default for AudioEffects {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            preset: "flat".into(),
+            bands: [0.0; 6],
+            normalize: false,
+            speed: 1.0,
+        }
+    }
+}
+
+pub fn initialize(db: &Connection) -> rusqlite::Result<()> {
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS desktop_audio_effects(id INTEGER PRIMARY KEY CHECK(id=1), json TEXT NOT NULL);",
+    )
+}
+
+pub fn validate(fx: &AudioEffects) -> Result<(), String> {
+    if !fx.speed.is_finite() || !(0.5..=2.0).contains(&fx.speed) {
+        return Err("Kecepatan putar harus antara 0.5x dan 2.0x.".into());
+    }
+    if fx.preset.is_empty()
+        || fx.preset.len() > 32
+        || !fx
+            .preset
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return Err("Nama preset equalizer tidak valid.".into());
+    }
+    for gain in fx.bands {
+        if !gain.is_finite() || !(-12.0..=12.0).contains(&gain) {
+            return Err("Gain equalizer harus antara -12 dB dan +12 dB.".into());
+        }
+    }
+    Ok(())
+}
+
+pub fn read(db: &Connection) -> AudioEffects {
+    let raw: Option<String> = db
+        .query_row(
+            "SELECT json FROM desktop_audio_effects WHERE id=1",
+            [],
+            |r| r.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten();
+    raw.and_then(|s| serde_json::from_str::<AudioEffects>(&s).ok())
+        .filter(|fx| validate(fx).is_ok())
+        .unwrap_or_default()
+}
+
+pub fn persist(db: &Connection, fx: &AudioEffects) -> Result<(), String> {
+    validate(fx)?;
+    let raw = serde_json::to_string(fx).map_err(|e| e.to_string())?;
+    db.execute(
+        "INSERT INTO desktop_audio_effects VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET json=excluded.json",
+        [raw],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn build_af_string(fx: &AudioEffects) -> String {
+    let mut filters = Vec::new();
+    if fx.enabled {
+        for (freq, gain) in BAND_FREQS.iter().zip(fx.bands.iter()) {
+            if gain.abs() >= 0.05 {
+                filters.push(format!("equalizer=f={freq}:t=q:w=1.1:g={gain:.1}"));
+            }
+        }
+    }
+    if fx.normalize {
+        filters.push("dynaudnorm=f=150:g=15:p=0.9:m=5".into());
+    }
+    if filters.is_empty() {
+        String::new()
+    } else {
+        format!("lavfi=[{}]", filters.join(","))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builds_clean_mpv_filter_chain_and_validates_bounds() {
+        let mut fx = AudioEffects::default();
+        assert_eq!(build_af_string(&fx), "");
+        fx.normalize = true;
+        assert_eq!(build_af_string(&fx), "lavfi=[dynaudnorm=f=150:g=15:p=0.9:m=5]");
+        fx.enabled = true;
+        fx.bands = [5.0, 2.5, 0.0, -1.5, 0.0, 3.0];
+        let af = build_af_string(&fx);
+        assert!(af.contains("equalizer=f=60:t=q:w=1.1:g=5.0"));
+        assert!(af.contains("equalizer=f=3600:t=q:w=1.1:g=-1.5"));
+        assert!(af.contains("dynaudnorm=f=150:g=15:p=0.9:m=5"));
+
+        fx.speed = 3.0;
+        assert!(validate(&fx).is_err());
+        fx.speed = 1.25;
+        fx.bands[0] = 20.0;
+        assert!(validate(&fx).is_err());
+    }
+
+    #[test]
+    fn persists_and_reads_audio_effects() {
+        let db = Connection::open_in_memory().unwrap();
+        initialize(&db).unwrap();
+        assert_eq!(read(&db), AudioEffects::default());
+        let custom = AudioEffects {
+            enabled: true,
+            preset: "bass_boost".into(),
+            bands: [6.0, 4.0, 1.0, 0.0, 1.0, 2.0],
+            normalize: true,
+            speed: 1.15,
+        };
+        persist(&db, &custom).unwrap();
+        assert_eq!(read(&db), custom);
+    }
+}

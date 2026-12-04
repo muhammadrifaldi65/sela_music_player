@@ -111,22 +111,42 @@ export function Lyrics() {
       )}
       {lines.length ? (
         <div className="lyrics-scroll">
-          {lines.map((line, index) => (
-            <button
-              key={index}
-              ref={index === active ? activeRef : undefined}
-              aria-current={index === active ? "true" : undefined}
-              className={index === active ? "lyric active" : "lyric"}
-              disabled={!canSeek}
-              onClick={() =>
-                void invoke("seek", { seconds: Math.max(0, line.time + offset) })
-                  .then(() => { if (mounted.current) setSeekError(""); })
-                  .catch((e) => { if (mounted.current) setSeekError(String(e)); })
-              }
-            >
-              {line.text || "♪"}
-            </button>
-          ))}
+          {canSeek && active === -1 && position < lines[0].time + offset && (
+            <div className="lyric-interlude" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
+          )}
+          {lines.map((line, index) => {
+            const distance = active >= 0 ? Math.abs(index - active) : Math.min(index, 4);
+            const state =
+              active < 0
+                ? "upcoming"
+                : index < active
+                  ? "past"
+                  : index === active
+                    ? "active"
+                    : "upcoming";
+            return (
+              <button
+                key={index}
+                ref={index === active ? activeRef : undefined}
+                aria-current={index === active ? "true" : undefined}
+                className={index === active ? "lyric active" : "lyric"}
+                data-distance={Math.min(distance, 4)}
+                data-state={state}
+                disabled={!canSeek}
+                onClick={() =>
+                  void invoke("seek", { seconds: Math.max(0, line.time + offset) })
+                    .then(() => { if (mounted.current) setSeekError(""); })
+                    .catch((e) => { if (mounted.current) setSeekError(String(e)); })
+                }
+              >
+                {line.text || "♪"}
+              </button>
+            );
+          })}
         </div>
       ) : (
         <p className="plain-lyrics">{result?.plainLyrics ?? ""}</p>

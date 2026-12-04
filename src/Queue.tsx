@@ -47,7 +47,25 @@ export function Queue() {
   }
   return (
     <section className="queue-panel" aria-label={tr("Antrean")}>
-      <h2>{tr("Antrean")}</h2>
+      <div className="queue-panel-header">
+        <h2>{tr("Antrean")}</h2>
+        <button
+          type="button"
+          className="queue-shuffle-btn"
+          disabled={entries.length < 2}
+          onClick={async () => {
+            try {
+              await invoke("shuffle_queue");
+              window.dispatchEvent(new Event("queue-changed"));
+              setError("");
+            } catch (e) {
+              setError(errorText(e));
+            }
+          }}
+        >
+          {tr("Acak antrean")}
+        </button>
+      </div>
       <label className="queue-autoplay">
         {tr("Putar otomatis")}
         <input type="checkbox" role="switch" checked={state?.autoplay ?? false} disabled={!state || changing}
@@ -87,39 +105,41 @@ export function Queue() {
             <span className="queue-number">{state?.entryId === e.entry_id ? "♪" : index + 1}</span>
             <img className="queue-artwork" src={`https://i.ytimg.com/vi/${encodeURIComponent(e.track.id)}/default.jpg`} alt="" loading="lazy" />
             <span className="queue-metadata"><strong>{e.track.title}</strong><span>{e.track.channel}</span></span>
-            <button
-              onClick={() =>
-                void playTrack(e.track, e.entry_id).catch((e) =>
-                  setError(errorText(e)),
-                )
-              }
-            >
-              {tr("Putar dari antrean")}
-            </button>
-            <button
-              disabled={index === 0}
-              onClick={() => void move(index, index - 1)}
-            >
-              {tr("Naik")}
-            </button>
-            <button
-              disabled={index === entries.length - 1}
-              onClick={() => void move(index, index + 1)}
-            >
-              {tr("Turun")}
-            </button>
-            <button
-              onClick={async () => {
-                try {
-                  await invoke("remove_queue_entry", { id: e.entry_id });
-                  window.dispatchEvent(new Event("queue-changed"));
-                } catch (e) {
-                  setError(errorText(e));
+            <div className="queue-song-actions">
+              <button
+                onClick={() =>
+                  void playTrack(e.track, e.entry_id).catch((e) =>
+                    setError(errorText(e)),
+                  )
                 }
-              }}
-            >
-              {tr("Hapus dari antrean")}
-            </button>
+              >
+                {tr("Putar dari antrean")}
+              </button>
+              <button
+                disabled={index === 0}
+                onClick={() => void move(index, index - 1)}
+              >
+                {tr("Naik")}
+              </button>
+              <button
+                disabled={index === entries.length - 1}
+                onClick={() => void move(index, index + 1)}
+              >
+                {tr("Turun")}
+              </button>
+              <button
+                onClick={async () => {
+                  try {
+                    await invoke("remove_queue_entry", { id: e.entry_id });
+                    window.dispatchEvent(new Event("queue-changed"));
+                  } catch (e) {
+                    setError(errorText(e));
+                  }
+                }}
+              >
+                {tr("Hapus dari antrean")}
+              </button>
+            </div>
           </li>
         ))}
       </ol>

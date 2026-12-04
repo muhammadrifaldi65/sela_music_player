@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { useSettings, type AppSettings } from "./settings";
 import { useTranslation, errorText } from "./i18n";
 import { Discord } from "./Discord";
-import type { PlaybackState } from "./playback";
+import { SelaIcon } from "./SelaIcon";
+import { platform, type PlaybackState } from "./playback";
 import type { RepeatMode } from "./advance";
 type Lastfm = {
   configured: boolean;
@@ -24,11 +25,15 @@ const categories = [
   "Data & penyimpanan",
   "Tentang",
 ];
+const androidCategories = ["Umum", "Tampilan", "Pemutaran", "Tentang"];
 export function Settings({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation(),
     { settings, error: loadError, save } = useSettings();
   const actionPending = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null),
+    [desktop, setDesktop] = useState(
+      () => document.documentElement.dataset.platform !== "android",
+    ),
     [category, setCategory] = useState(categories[0]),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -45,19 +50,37 @@ export function Settings({ onClose }: { onClose: () => void }) {
     ),
     [apiKey, setApiKey] = useState(""),
     [apiSecret, setApiSecret] = useState("");
+  const visibleCategories = desktop ? categories : androidCategories;
   useEffect(() => {
     const element = dialog.current!,
       previous = document.activeElement;
     element.showModal();
-    void invoke<string | null>("get_settings_status")
-      .then((status) => {
-        if (status) setError(errorText(status));
+    let alive = true;
+    void platform
+      .then((value) => {
+        if (!alive) return;
+        const isDesktop = value !== "android";
+        setDesktop(isDesktop);
+        if (isDesktop) {
+          void invoke<string | null>("get_settings_status")
+            .then((status) => {
+              if (alive && status) setError(errorText(status));
+            })
+            .catch((e) => {
+              if (alive) setError(errorText(e));
+            });
+        }
       })
-      .catch((e) => setError(errorText(e)));
+      .catch(() => {});
     void getVersion()
-      .then(setVersion)
-      .catch((e) => setError(errorText(e)));
+      .then((v) => {
+        if (alive) setVersion(v);
+      })
+      .catch((e) => {
+        if (alive) setError(errorText(e));
+      });
     return () => {
+      alive = false;
       element.close();
       if (previous instanceof HTMLElement) previous.focus();
     };
@@ -77,11 +100,11 @@ export function Settings({ onClose }: { onClose: () => void }) {
               autoplay: state.autoplay ?? true,
             });
         }
-        if (category === "Scrobbling") {
+        if (desktop && category === "Scrobbling") {
           const state = await invoke<Lastfm>("lastfm_state");
           if (alive) setService(state);
         }
-        if (category === "Data & penyimpanan") {
+        if (desktop && category === "Data & penyimpanan") {
           const state = await invoke<{ bytes: number; files: number }>(
             "cache_metrics",
           );
@@ -93,14 +116,14 @@ export function Settings({ onClose }: { onClose: () => void }) {
     };
     void load();
     const timer =
-      category === "Scrobbling"
+      desktop && category === "Scrobbling"
         ? setInterval(() => void load(), 5000)
         : undefined;
     return () => {
       alive = false;
       clearInterval(timer);
     };
-  }, [category]);
+  }, [category, desktop]);
   async function run(action: () => Promise<void>) {
     if (actionPending.current) return;
     actionPending.current = true;
@@ -152,8 +175,10 @@ export function Settings({ onClose }: { onClose: () => void }) {
     min: number,
     max: number,
     step = 1,
-  ) =>
-    row(
+  ) => {
+    const val = settings!.appearance[key];
+    const pct = ((val - min) / (max - min)) * 100;
+    return row(
       label,
       <span className="settings-range">
         <input
@@ -162,7 +187,8 @@ export function Settings({ onClose }: { onClose: () => void }) {
           min={min}
           max={max}
           step={step}
-          value={settings!.appearance[key]}
+          value={val}
+          style={{ "--range-progress": `${pct}%` } as CSSProperties}
           onChange={(event) =>
             void change({
               appearance: {
@@ -172,9 +198,10 @@ export function Settings({ onClose }: { onClose: () => void }) {
             })
           }
         />
-        <output>{settings!.appearance[key]}</output>
+        <output>{val}</output>
       </span>,
     );
+  };
   return (
     <dialog
       ref={dialog}
@@ -201,7 +228,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
       </header>
       <div className="settings-layout">
         <nav aria-label={t("Pengaturan")}>
-          {categories.map((label) => (
+          {visibleCategories.map((label) => (
             <button
               key={label}
               aria-current={label === category ? "page" : undefined}
@@ -250,13 +277,14 @@ export function Settings({ onClose }: { onClose: () => void }) {
                     "Rekam riwayat",
                     "Tidak menghapus riwayat yang sudah ada.",
                   )}
-                  {toggle(
-                    "closeToTray",
-                    "Tutup ke tray",
-                    "Sela tetap berjalan saat jendela ditutup. Gunakan Keluar untuk berhenti.",
-                  )}
-                  {toggle("notifications", "Notifikasi lagu")}
-                  {toggle("startup", "Jalankan saat masuk")}
+                  {desktop &&
+                    toggle(
+                      "closeToTray",
+                      "Tutup ke tray",
+                      "Sela tetap berjalan saat jendela ditutup. Gunakan Keluar untuk berhenti.",
+                    )}
+                  {desktop && toggle("notifications", "Notifikasi lagu")}
+                  {desktop && toggle("startup", "Jalankan saat masuk")}
                   <button
                     onClick={() =>
                       void run(async () => {
@@ -310,6 +338,34 @@ export function Settings({ onClose }: { onClose: () => void }) {
                       )}
                     </div>
                   ))}
+                  {row(
+                    "Reset tema",
+                    <button
+                      type="button"
+                      className="primary-button"
+                      onClick={() =>
+                        void run(async () => {
+                          await save({
+                            ...settings,
+                            appearance: {
+                              accent: "#a8ccf0",
+                              background: "#0f1729",
+                              blur: 30,
+                              opacity: 0.84,
+                              radius: 12,
+                              glow: 16,
+                              textSize: 16,
+                              animations: true,
+                            },
+                          });
+                          setNotice(t("Tema dikembalikan ke bawaan."));
+                        })
+                      }
+                    >
+                      {t("Reset tema")}
+                    </button>,
+                    "Kembalikan warna, blur, dan gaya tampilan ke bawaan Apple Music.",
+                  )}
                 </>
               )}
               {category === "Pemutaran" && (
@@ -392,6 +448,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
                         min="0"
                         max="100"
                         value={settings.initialVolume}
+                        style={{ "--range-progress": `${settings.initialVolume}%` } as CSSProperties}
                         onChange={(event) =>
                           void change({
                             initialVolume: Number(event.target.value),
@@ -699,8 +756,13 @@ export function Settings({ onClose }: { onClose: () => void }) {
               )}
               {category === "Tentang" && (
                 <>
-                  <p className="about-brand">Sela</p>
-                  <p>By PGM Community</p>
+                  <div className="about-hero">
+                    <SelaIcon size={56} />
+                    <div>
+                      <p className="about-brand">Sela</p>
+                      <p className="about-subtitle">By PGM Community</p>
+                    </div>
+                  </div>
                   <p>
                     {t("Versi")}: {version || t("Memuat…")}
                   </p>

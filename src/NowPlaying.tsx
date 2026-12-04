@@ -1,11 +1,19 @@
 import { useTranslation, errorText } from "./i18n";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { playback, platform, changePlayback } from "./playback";
+import { playback, platform, changePlayback, playTrack } from "./playback";
 import { Lyrics } from "./Lyrics";
 import { Queue } from "./Queue";
 import { Icon } from "./Icon";
+import { SelaIcon } from "./SelaIcon";
 import "./PlayerLyrics.css";
+
+function clock(seconds: number | null | undefined) {
+  if (seconds == null || !Number.isFinite(seconds)) return "0:00";
+  return `${Math.floor(seconds / 60)}:${Math.floor(seconds % 60)
+    .toString()
+    .padStart(2, "0")}`;
+}
 export function NowPlaying() {
   const { t: tr } = useTranslation();
   const [tab, setTab] = useState<"queue" | "lyrics">("lyrics");
@@ -64,9 +72,11 @@ export function NowPlaying() {
     const changed = () => refresh((v) => v + 1);
     window.addEventListener("toggle-now-playing", show);
     window.addEventListener("playback-changed", changed);
+    window.addEventListener("playback-state", changed);
     return () => {
       window.removeEventListener("toggle-now-playing", show);
       window.removeEventListener("playback-changed", changed);
+      window.removeEventListener("playback-state", changed);
     };
   }, []);
   useLayoutEffect(() => {
@@ -186,12 +196,16 @@ export function NowPlaying() {
       aria-label={tr("Sedang diputar")}
       role="region"
     >
+      <div className="mobile-sheet-grabber" aria-hidden="true" />
       <div className="expanded-header">
         <button ref={back} className="back-player" onClick={() => setPhase("closing")}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>{tr("Kembali")}
         </button>
         <span>{tr("Sedang diputar")}</span>
-        <span className="expanded-brand">Sela</span>
+        <span className="expanded-brand">
+          <SelaIcon size={22} />
+          Sela
+        </span>
       </div>
       <div className="expanded-columns">
         <div className="expanded-art">
@@ -243,6 +257,108 @@ export function NowPlaying() {
           {error && <p role="alert">{error}</p>}
           <h2>{track.title}</h2>
           <p>{track.channel}</p>
+          <div className="mobile-sheet-controls">
+            <div className="mobile-sheet-scrubber">
+              <input
+                aria-label={tr("Posisi lagu")}
+                type="range"
+                min="0"
+                max={playback.state?.duration ?? 0}
+                step="1"
+                value={playback.state?.position ?? 0}
+                style={{
+                  "--range-progress": `${
+                    playback.state?.duration
+                      ? Math.min(
+                          100,
+                          Math.max(
+                            0,
+                            ((playback.state.position ?? 0) /
+                              playback.state.duration) *
+                              100,
+                          ),
+                        )
+                      : 0
+                  }%`,
+                } as CSSProperties}
+                disabled={!playback.state?.duration || playback.loading}
+                onChange={(e) =>
+                  void invoke("seek", { seconds: Number(e.target.value) }).catch(
+                    (err) => setError(errorText(err)),
+                  )
+                }
+              />
+              <div className="mobile-sheet-times">
+                <span>{clock(playback.state?.position)}</span>
+                <span>{clock(playback.state?.duration)}</span>
+              </div>
+            </div>
+            <div className="mobile-sheet-transport">
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={tr("Lagu sebelumnya")}
+                disabled={playback.loading}
+                onClick={() =>
+                  void changePlayback("playback_previous").catch((err) =>
+                    setError(errorText(err)),
+                  )
+                }
+              >
+                <Icon name="previous" />
+              </button>
+              <button
+                type="button"
+                className="mobile-sheet-play"
+                aria-label={
+                  playback.state?.paused || playback.state?.position == null
+                    ? tr("Putar")
+                    : tr("Jeda")
+                }
+                disabled={playback.loading}
+                onClick={async () => {
+                  try {
+                    setError("");
+                    const s = playback.state;
+                    if (
+                      (!s || s.position === null || s.ended || s.error) &&
+                      playback.current
+                    ) {
+                      await playTrack(
+                        playback.current.track,
+                        playback.current.entry_id,
+                      );
+                    } else {
+                      await invoke("set_paused", { paused: !s?.paused });
+                    }
+                  } catch (err) {
+                    setError(errorText(err));
+                  }
+                }}
+              >
+                <Icon
+                  name={
+                    playback.state?.paused || playback.state?.position == null
+                      ? "play"
+                      : "pause"
+                  }
+                />
+              </button>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={tr("Lagu berikutnya")}
+                disabled={playback.loading}
+                onClick={() =>
+                  void changePlayback("playback_next").catch((err) =>
+                    setError(errorText(err)),
+                  )
+                }
+              >
+                <Icon name="next" />
+              </button>
+            </div>
+          </div>
         </div>
         <aside className="player-sidebar">
           <div className="player-tabs" role="group" aria-label={tr("Tampilan pemutar")}>

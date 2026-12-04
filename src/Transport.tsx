@@ -1,5 +1,5 @@
-import { useTranslation, t as tr, errorText } from "./i18n";
-import { useEffect, useRef, useState } from "react";
+import { useTranslation, errorText } from "./i18n";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   playback,
@@ -9,16 +9,30 @@ import {
   type PlaybackState,
 } from "./playback";
 import { Icon } from "./Icon";
+import { SelaIcon } from "./SelaIcon";
+import { Discord } from "./Discord";
 import type { RepeatMode } from "./advance";
 import { createVolumeWriter, type VolumeWriter } from "./volume";
+
 function clock(seconds: number | null) {
   if (seconds === null) return "0:00";
   return `${Math.floor(seconds / 60)}:${Math.floor(seconds % 60)
     .toString()
     .padStart(2, "0")}`;
 }
-export function Transport() {
-  const { t: tr, locale } = useTranslation();
+
+export function Transport({
+  queueOpen = false,
+  onOpenSettings,
+  onOpenEqualizer,
+  onToggleMiniPlayer,
+}: {
+  queueOpen?: boolean;
+  onOpenSettings?: () => void;
+  onOpenEqualizer?: () => void;
+  onToggleMiniPlayer?: () => void;
+}) {
+  const { t: tr } = useTranslation();
   const [state, setState] = useState<PlaybackState>({
     position: null,
     duration: null,
@@ -33,17 +47,20 @@ export function Transport() {
     [autoplay, setAutoplay] = useState(true),
     [nativeReady, setNativeReady] = useState(false);
   const [volume, setVolume] = useState(100),
-    [skipping, setSkipping] = useState(false);
+    [skipping, setSkipping] = useState(false),
+    [shuffledPulse, setShuffledPulse] = useState(false);
   const dragging = useRef(false);
   const optionRevision = useRef(0),
     optionPending = useRef(false);
   const [changingOptions, setChangingOptions] = useState(false);
   const volumeWriter = useRef<VolumeWriter | null>(null);
+
   if (!volumeWriter.current)
     volumeWriter.current = createVolumeWriter(
       (value) => invoke("set_volume", { volume: value }),
       (e) => setError(errorText(e)),
     );
+
   useEffect(() => {
     let active = true,
       pending = false;
@@ -147,6 +164,7 @@ export function Transport() {
       window.removeEventListener("queue-changed", changed);
     };
   }, []);
+
   async function options(nextRepeat: RepeatMode, nextAutoplay: boolean) {
     if (optionPending.current) return;
     optionPending.current = true;
@@ -169,6 +187,7 @@ export function Transport() {
       }
     }
   }
+
   async function skip(direction: number) {
     setSkipping(true);
     setError("");
@@ -182,6 +201,7 @@ export function Transport() {
       setSkipping(false);
     }
   }
+
   const index = entries.findIndex(
     (e) => e.entry_id === playback.current?.entry_id,
   );
@@ -193,129 +213,194 @@ export function Transport() {
     queue: tr("Ulang antrean"),
   };
   const failure = error || state.error;
+  const seekPercent =
+    state.duration && state.duration > 0
+      ? Math.min(100, Math.max(0, ((state.position ?? 0) / state.duration) * 100))
+      : 0;
+
   return (
     <footer
       className="player-bar"
       aria-label={tr("Kontrol pemutar")}
       aria-busy={playback.loading}
     >
-      <button
-        className="now-playing"
-        aria-label={tr("Buka artwork dan lirik")}
-        disabled={!current}
-        onClick={() => window.dispatchEvent(new Event("toggle-now-playing"))}
-      >
-        {current ? (
-          <img
-            src={`https://i.ytimg.com/vi/${current.id}/mqdefault.jpg`}
-            alt=""
-          />
-        ) : (
-          <div className="empty-art">
-            <Icon name="volume" />
-          </div>
-        )}
-        <div>
-          <strong>{current?.title ?? tr("Temukan lagu berikutnya")}</strong>
-          <span role={playback.loading ? "status" : undefined}>
-            {playback.loading
-              ? tr("Menyiapkan media…")
-              : (current?.channel ?? "Sela · By PGM Community")}
-          </span>
-        </div>
-      </button>
-      <div className="transport">
-        <div className="transport-buttons">
-          <button
-            className="icon-button"
-            aria-label={tr("Lagu sebelumnya")}
-            title={tr("Lagu sebelumnya")}
-            disabled={!current || skipping}
-            onClick={() => void skip(-1)}
-          >
-            <Icon name="previous" />
-          </button>
-          <button
-            className="play-button"
-            aria-label={
-              state.paused || state.position === null ? tr("Putar") : tr("Jeda")
+      {/* Left: Apple Music Desktop Transport Controls */}
+      <div className="transport-buttons">
+        <button
+          className="icon-button shuffle-button"
+          aria-label={tr("Acak antrean")}
+          title={tr("Acak antrean")}
+          aria-pressed={shuffledPulse}
+          disabled={entries.length < 2}
+          onClick={async () => {
+            try {
+              setError("");
+              await invoke("shuffle_queue");
+              window.dispatchEvent(new Event("queue-changed"));
+              setShuffledPulse(true);
+              setTimeout(() => setShuffledPulse(false), 1200);
+            } catch (e) {
+              setError(errorText(e));
             }
-            title={tr("Putar / jeda")}
-            disabled={playback.loading || (!current && state.position === null)}
-            onClick={async () => {
-              try {
-                setError("");
-                if (
-                  (state.position === null || state.ended || state.error) &&
-                  playback.current
-                )
-                  await playTrack(
-                    playback.current.track,
-                    playback.current.entry_id,
-                  );
-                else await invoke("set_paused", { paused: !state.paused });
-              } catch (e) {
-                setError(errorText(e));
-              }
-            }}
+          }}
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
           >
-            <Icon
-              name={state.paused || state.position === null ? "play" : "pause"}
-            />
-          </button>
-          <button
-            className="icon-button"
-            aria-label={tr("Lagu berikutnya")}
-            title={tr("Lagu berikutnya")}
-            disabled={
-              !current ||
-              skipping ||
-              (!autoplay && repeat !== "queue" && index >= entries.length - 1)
-            }
-            onClick={() => void skip(1)}
+            <path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5" />
+          </svg>
+        </button>
+
+        <button
+          className="repeat-button"
+          aria-label={tr(repeatLabels[repeat])}
+          title={tr("{label} — klik untuk ganti", {
+            label: tr(repeatLabels[repeat]),
+          })}
+          aria-pressed={repeat !== "off"}
+          disabled={!nativeReady || changingOptions}
+          onClick={() => {
+            const modes: RepeatMode[] = ["off", "once", "song", "queue"];
+            void options(
+              modes[(modes.indexOf(repeat) + 1) % modes.length],
+              autoplay,
+            );
+          }}
+        >
+          <svg
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            aria-hidden="true"
           >
-            <Icon name="next" />
-          </button>
-          <button
-            className="repeat-button"
-            aria-label={tr(repeatLabels[repeat])}
-            title={tr("{label} — klik untuk ganti", {
-              label: tr(repeatLabels[repeat]),
-            })}
-            aria-pressed={repeat !== "off"}
-            disabled={!nativeReady || changingOptions}
-            onClick={() => {
-              const modes: RepeatMode[] = ["off", "once", "song", "queue"];
-              void options(
-                modes[(modes.indexOf(repeat) + 1) % modes.length],
-                autoplay,
-              );
-            }}
-          >
-            <svg
-              width="23"
-              height="23"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              aria-hidden="true"
-            >
-              <path d="M4 10V8a3 3 0 0 1 3-3h13m-4-3 4 3-4 3M20 14v2a3 3 0 0 1-3 3H4m4-3-4 3 4 3" />
-            </svg>
+            <path d="M4 10V8a3 3 0 0 1 3-3h13m-4-3 4 3-4 3M20 14v2a3 3 0 0 1-3 3H4m4-3-4 3 4 3" />
+          </svg>
+          {repeat !== "off" && (
             <span>
-              {repeat === "once"
-                ? "1×"
-                : repeat === "song"
-                  ? "∞"
-                  : repeat === "queue"
-                    ? "≡"
-                    : ""}
+              {repeat === "once" ? "1" : repeat === "song" ? "∞" : "≡"}
             </span>
-          </button>
-        </div>
+          )}
+        </button>
+
+        <button
+          className="icon-button transport-prev"
+          aria-label={tr("Lagu sebelumnya")}
+          title={tr("Lagu sebelumnya")}
+          disabled={!current || skipping}
+          onClick={() => void skip(-1)}
+        >
+          <Icon name="previous" />
+        </button>
+
+        <button
+          className="play-button"
+          aria-label={
+            state.paused || state.position === null ? tr("Putar") : tr("Jeda")
+          }
+          title={tr("Putar / jeda")}
+          disabled={playback.loading || (!current && state.position === null)}
+          onClick={async () => {
+            try {
+              setError("");
+              if (
+                (state.position === null || state.ended || state.error) &&
+                playback.current
+              )
+                await playTrack(
+                  playback.current.track,
+                  playback.current.entry_id,
+                );
+              else await invoke("set_paused", { paused: !state.paused });
+            } catch (e) {
+              setError(errorText(e));
+            }
+          }}
+        >
+          <Icon
+            name={state.paused || state.position === null ? "play" : "pause"}
+          />
+        </button>
+
+        <button
+          className="icon-button transport-next"
+          aria-label={tr("Lagu berikutnya")}
+          title={tr("Lagu berikutnya")}
+          disabled={
+            !current ||
+            skipping ||
+            (!autoplay && repeat !== "queue" && index >= entries.length - 1)
+          }
+          onClick={() => void skip(1)}
+        >
+          <Icon name="next" />
+        </button>
+
+        <label className="autoplay-pill" title={tr("Putar otomatis")}>
+          <input
+            type="checkbox"
+            checked={autoplay}
+            disabled={!nativeReady || changingOptions}
+            onChange={(e) => void options(repeat, e.target.checked)}
+          />
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M18.178 8c5.096 0 5.096 8 0 8-5.095 0-7.133-8-12.739-8-4.585 0-4.585 8 0 8 5.606 0 7.644-8 12.74-8Z" />
+          </svg>
+        </label>
+      </div>
+
+      {/* Center: Iconic Apple Music LCD Now Playing Capsule */}
+      <div className="lcd-capsule">
+        <button
+          className="now-playing"
+          aria-label={tr("Buka artwork dan lirik")}
+          disabled={!current}
+          onClick={() => window.dispatchEvent(new Event("toggle-now-playing"))}
+        >
+          <div className="now-playing-art-wrap">
+            {current ? (
+              <img
+                src={`https://i.ytimg.com/vi/${current.id}/mqdefault.jpg`}
+                alt=""
+              />
+            ) : (
+              <div className="empty-art">
+                <SelaIcon size={24} />
+              </div>
+            )}
+          </div>
+          <div className="now-playing-copy">
+            <strong>{current?.title ?? tr("Temukan lagu berikutnya")}</strong>
+            <span role={playback.loading ? "status" : undefined}>
+              {playback.loading
+                ? tr("Menyiapkan media…")
+                : (current?.channel ?? "Sela · By PGM Community")}
+            </span>
+          </div>
+        </button>
+
         <div className="timeline">
-          <span>{clock(state.position)}</span>
+          <span className="timeline-elapsed">{clock(state.position)}</span>
           <input
             aria-label={tr("Posisi lagu")}
             type="range"
@@ -323,6 +408,7 @@ export function Transport() {
             max={state.duration ?? 0}
             step="1"
             value={state.position ?? 0}
+            style={{ "--range-progress": `${seekPercent}%` } as CSSProperties}
             disabled={!state.duration || playback.loading}
             onChange={(e) =>
               void invoke("seek", { seconds: Number(e.target.value) }).catch(
@@ -330,60 +416,152 @@ export function Transport() {
               )
             }
           />
-          <span>{clock(state.duration)}</span>
+          <span className="timeline-duration">{clock(state.duration)}</span>
         </div>
       </div>
+
+      {/* Right: Volume, Lyrics, Up Next Queue, Discord & Settings */}
       <div className="player-extras">
-        <Icon name="volume" />
-        <input
-          aria-label={tr("Volume")}
-          aria-valuetext={`${volume}%`}
-          type="range"
-          min="0"
-          max="100"
-          value={volume}
-          onPointerDown={(e) => {
-            dragging.current = true;
-            e.currentTarget.setPointerCapture(e.pointerId);
-          }}
-          onPointerUp={() => {
-            dragging.current = false;
-          }}
-          onPointerCancel={() => {
-            dragging.current = false;
-          }}
-          onLostPointerCapture={() => {
-            dragging.current = false;
-          }}
-          onBlur={() => {
-            dragging.current = false;
-          }}
-          onChange={(e) => {
-            const value = Number(e.target.value);
-            setVolume(value);
-            volumeWriter.current!.set(value);
-          }}
-        />
+        <div className="volume-cluster">
+          <Icon name="volume" />
+          <input
+            aria-label={tr("Volume")}
+            aria-valuetext={`${volume}%`}
+            type="range"
+            min="0"
+            max="100"
+            value={volume}
+            style={{ "--range-progress": `${volume}%` } as CSSProperties}
+            onPointerDown={(e) => {
+              dragging.current = true;
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerUp={() => {
+              dragging.current = false;
+            }}
+            onPointerCancel={() => {
+              dragging.current = false;
+            }}
+            onLostPointerCapture={() => {
+              dragging.current = false;
+            }}
+            onBlur={() => {
+              dragging.current = false;
+            }}
+            onChange={(e) => {
+              const value = Number(e.target.value);
+              setVolume(value);
+              volumeWriter.current!.set(value);
+            }}
+          />
+        </div>
+
         <button
-          className="icon-button"
+          className="icon-button lyrics-quick-btn"
+          aria-label={tr("Lirik")}
+          title={tr("Lirik")}
+          disabled={!current}
+          onClick={() => window.dispatchEvent(new Event("toggle-now-playing"))}
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-7.5L7 21v-3H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" />
+            <path d="M9.4 9.5a1.1 1.1 0 1 0 0 2.2c.6 0 1.1-.4 1.1-1.1V13a1.5 1.5 0 0 1-1.4 1.5M14.4 9.5a1.1 1.1 0 1 0 0 2.2c.6 0 1.1-.4 1.1-1.1V13a1.5 1.5 0 0 1-1.4 1.5" />
+          </svg>
+        </button>
+
+        <button
+          className="icon-button queue-btn"
           aria-label={tr("Lihat antrean")}
           title={tr("Lihat antrean")}
+          aria-pressed={queueOpen}
           onClick={() => window.dispatchEvent(new Event("toggle-queue"))}
         >
           <Icon name="queue" />
         </button>
-        <div className="playback-options">
-          <label>
-            <input
-              type="checkbox"
-              checked={autoplay}
-              disabled={!nativeReady || changingOptions}
-              onChange={(e) => void options(repeat, e.target.checked)}
-            />{" "}
-            Autoplay
-          </label>
+
+        <div className="topbar-utilities">
+          {onOpenEqualizer && (
+            <button
+              className="icon-button eq-icon-btn"
+              aria-label={tr("Equalizer & Audio")}
+              title={tr("Equalizer & Audio")}
+              onClick={onOpenEqualizer}
+            >
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.85"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4" />
+              </svg>
+            </button>
+          )}
+          {onToggleMiniPlayer && (
+            <button
+              className="icon-button mini-icon-btn"
+              aria-label={tr("Mini Player")}
+              title={tr("Mini Player")}
+              onClick={onToggleMiniPlayer}
+            >
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.85"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="3" y="4" width="18" height="16" rx="2.5" />
+                <rect x="12" y="12" width="7" height="5" rx="1" fill="currentColor" stroke="none" />
+              </svg>
+            </button>
+          )}
+          <Discord />
+          {onOpenSettings && (
+            <button
+              className="icon-button settings-icon-btn"
+              aria-label={tr("Pengaturan")}
+              title={tr("Pengaturan")}
+              onClick={onOpenSettings}
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.79 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+              </svg>
+            </button>
+          )}
         </div>
       </div>
+
       {failure && (
         <p role="alert" className="player-error">
           {error || errorText(state.error)}

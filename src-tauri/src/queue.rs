@@ -23,6 +23,11 @@ pub fn entries(db: &Connection) -> Result<Vec<Entry>, String> {
         .map_err(|e| e.to_string())
 }
 pub fn append(db: &Connection, track: Track) -> Result<i64, String> {
+    validate_track(&track)?;
+    db.execute("INSERT INTO queue_entries(video_id,title,channel,position) SELECT ?1,?2,?3,COALESCE(MAX(position),-1)+1 FROM queue_entries",params![track.id,track.title,track.channel]).map_err(|e|e.to_string())?;
+    Ok(db.last_insert_rowid())
+}
+fn validate_track(track: &Track) -> Result<(), String> {
     if track.id.len() != 11
         || !track
             .id
@@ -34,8 +39,82 @@ pub fn append(db: &Connection, track: Track) -> Result<i64, String> {
     {
         return Err("Metadata lagu tidak valid".into());
     }
-    db.execute("INSERT INTO queue_entries(video_id,title,channel,position) SELECT ?1,?2,?3,COALESCE(MAX(position),-1)+1 FROM queue_entries",params![track.id,track.title,track.channel]).map_err(|e|e.to_string())?;
-    Ok(db.last_insert_rowid())
+    Ok(())
+}
+pub fn insert_next(db: &mut Connection, track: Track) -> Result<i64, String> {
+    validate_track(&track)?;
+    let tx = db.transaction().map_err(|e| e.to_string())?;
+    let rows = entries(&tx)?;
+    let current: Option<i64> = tx
+        .query_row("SELECT current_entry FROM queue_state WHERE id=1", [], |r| {
+            r.get(0)
+        })
+        .map_err(|e| e.to_string())?;
+    let insert_at = current
+        .and_then(|cur| rows.iter().position(|e| e.entry_id == cur))
+        .map(|idx| idx + 1)
+        .unwrap_or(rows.len());
+    tx.execute(
+        "INSERT INTO queue_entries(video_id,title,channel,position) VALUES (?1,?2,?3,?4)",
+        params![track.id, track.title, track.channel, rows.len() as i64],
+    )
+    .map_err(|e| e.to_string())?;
+    let new_id = tx.last_insert_rowid();
+    let mut ids: Vec<i64> = rows.iter().map(|e| e.entry_id).collect();
+    ids.insert(insert_at, new_id);
+    for (pos, id) in ids.iter().enumerate() {
+        tx.execute(
+            "UPDATE queue_entries SET position=?1 WHERE id=?2",
+            params![pos as i64, id],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(new_id)
+}
+pub fn shuffle_upcoming(db: &mut Connection) -> Result<(), String> {
+    let tx = db.transaction().map_err(|e| e.to_string())?;
+    let rows = entries(&tx)?;
+    if rows.len() < 2 {
+        return Ok(());
+    }
+    let current: Option<i64> = tx
+        .query_row("SELECT current_entry FROM queue_state WHERE id=1", [], |r| {
+            r.get(0)
+        })
+        .map_err(|e| e.to_string())?;
+    let start = current
+        .and_then(|cur| rows.iter().position(|e| e.entry_id == cur))
+        .map(|idx| idx + 1)
+        .unwrap_or(0);
+    if rows.len().saturating_sub(start) < 2 {
+        return Ok(());
+    }
+    let mut ids: Vec<i64> = rows.iter().map(|e| e.entry_id).collect();
+    let mut seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0x9e37_79b9_7f4a_7c15)
+        ^ (&rows as *const _ as u64);
+    if seed == 0 {
+        seed = 0x517c_c1b7_2722_0a95;
+    }
+    for i in ((start + 1)..ids.len()).rev() {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        let span = (i - start + 1) as u64;
+        let j = start + (seed % span) as usize;
+        ids.swap(i, j);
+    }
+    for (pos, id) in ids.iter().enumerate() {
+        tx.execute(
+            "UPDATE queue_entries SET position=?1 WHERE id=?2",
+            params![pos as i64, id],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())
 }
 pub fn reorder(db: &mut Connection, ids: Vec<i64>) -> Result<(), String> {
     let tx = db.transaction().map_err(|e| e.to_string())?;
@@ -88,6 +167,39 @@ pub fn replace_from_playlist(db: &mut Connection, playlist: i64) -> Result<Vec<E
         [rows[0].entry_id],
     )
     .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(rows)
+}
+pub fn replace_with_tracks(db: &mut Connection, tracks: &[Track]) -> Result<Vec<Entry>, String> {
+    if tracks.is_empty() {
+        return Err("Daftar lagu kosong".into());
+    }
+    for track in tracks {
+        validate_track(track)?;
+    }
+    let tx = db.transaction().map_err(|e| e.to_string())?;
+    tx.execute("UPDATE queue_state SET current_entry=NULL WHERE id=1", [])
+        .map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM queue_entries", [])
+        .map_err(|e| e.to_string())?;
+    {
+        let mut insert = tx
+            .prepare("INSERT INTO queue_entries(video_id,title,channel,position) VALUES (?1,?2,?3,?4)")
+            .map_err(|e| e.to_string())?;
+        for (pos, track) in tracks.iter().enumerate() {
+            insert
+                .execute(params![track.id, track.title, track.channel, pos as i64])
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    let rows = entries(&tx)?;
+    if let Some(first) = rows.first() {
+        tx.execute(
+            "UPDATE queue_state SET current_entry=?1 WHERE id=1",
+            [first.entry_id],
+        )
+        .map_err(|e| e.to_string())?;
+    }
     tx.commit().map_err(|e| e.to_string())?;
     Ok(rows)
 }
@@ -233,5 +345,31 @@ mod tests {
         assert_eq!(current, ids[0]);
         assert!(reorder(&mut db, vec![ids[0], ids[0]]).is_err());
         assert_eq!(entries(&db).unwrap()[0].entry_id, ids[1]);
+    }
+    #[test]
+    fn insert_next_places_track_right_after_current_and_shuffle_keeps_current() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch("PRAGMA foreign_keys=ON").unwrap();
+        initialize(&db).unwrap();
+        let make = |id: &str| Track {
+            id: id.into(),
+            title: id.into(),
+            channel: None,
+        };
+        let a = append(&db, make("aaaaaaaaaaa")).unwrap();
+        let b = append(&db, make("bbbbbbbbbbb")).unwrap();
+        let c = append(&db, make("ccccccccccc")).unwrap();
+        db.execute("UPDATE queue_state SET current_entry=?1", [a])
+            .unwrap();
+        let next = insert_next(&mut db, make("ddddddddddd")).unwrap();
+        let list = entries(&db).unwrap();
+        assert_eq!(
+            list.iter().map(|e| e.entry_id).collect::<Vec<_>>(),
+            vec![a, next, b, c]
+        );
+        shuffle_upcoming(&mut db).unwrap();
+        let shuffled = entries(&db).unwrap();
+        assert_eq!(shuffled[0].entry_id, a);
+        assert_eq!(shuffled.len(), 4);
     }
 }

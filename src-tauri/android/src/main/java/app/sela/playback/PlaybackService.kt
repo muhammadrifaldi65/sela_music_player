@@ -14,6 +14,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import org.json.JSONArray
@@ -52,6 +53,13 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        setMediaNotificationProvider(
+            DefaultMediaNotificationProvider.Builder(this)
+                .setChannelId("sela_media_playback")
+                .setChannelName(R.string.sela_notification_channel_name)
+                .build()
+                .apply { setSmallIcon(R.drawable.ic_stat_sela) },
+        )
         player = ExoPlayer.Builder(this).build().apply {
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
@@ -63,6 +71,9 @@ class PlaybackService : MediaSessionService() {
                     if (state == Player.STATE_ENDED) guarded { advance(1, true) }
                 }
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (isPlaying) {
+                        session?.let { runCatching { onUpdateNotification(it, true) } }
+                    }
                     if (isPlaying && !recorded && entryId != null) guarded {
                         store(JSONObject().put("action", "listen").put("entry_id", entryId).put("session", sessionId))
                         recorded = true
@@ -76,6 +87,8 @@ class PlaybackService : MediaSessionService() {
         }
         val controls = object : ForwardingPlayer(player) {
             override fun getAvailableCommands(): Player.Commands = super.getAvailableCommands().buildUpon()
+                .add(Player.COMMAND_PLAY_PAUSE)
+                .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
                 .add(Player.COMMAND_SEEK_TO_NEXT).add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
                 .add(Player.COMMAND_SEEK_TO_PREVIOUS).add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM).build()
             override fun isCommandAvailable(command: Int) = availableCommands.contains(command)
@@ -86,10 +99,13 @@ class PlaybackService : MediaSessionService() {
         }
         val builder = MediaSession.Builder(this, controls)
         packageManager.getLaunchIntentForPackage(packageName)?.let { launch ->
+            launch.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             builder.setSessionActivity(PendingIntent.getActivity(this, 0, launch,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         }
-        session = builder.build()
+        val created = builder.build()
+        session = created
+        addSession(created)
         guarded { sync(store(JSONObject().put("action", "snapshot")) as JSONObject) }
         instance = this
         waiting.toList().also { waiting.clear() }.forEach { it(this) }
@@ -124,13 +140,22 @@ class PlaybackService : MediaSessionService() {
                     try {
                         if (id != null) store(JSONObject().put("action", "select").put("entry_id", id))
                         related = source.related
-                        val metadata = MediaMetadata.Builder().setTitle(track.getString("title"))
-                            .setArtist(track.optString("channel", ""))
+                        val title = track.getString("title")
+                        val artist = track.optString("channel", "")
+                        val metadata = MediaMetadata.Builder()
+                            .setTitle(title)
+                            .setDisplayTitle(title)
+                            .setArtist(artist)
+                            .setSubtitle(artist)
+                            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+                            .setIsPlayable(true)
+                        source.artworkData?.let { metadata.setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
                         source.artwork?.let { metadata.setArtworkUri(Uri.parse(it)) }
                         player.setMediaItem(MediaItem.Builder().setMediaId(trackId).setUri(source.uri)
                             .setMimeType(source.mime).setMediaMetadata(metadata.build()).build())
                         player.prepare()
                         player.play()
+                        session?.let { runCatching { onUpdateNotification(it, true) } }
                         resolving = false
                         complete(null)
                     } catch (failure: Exception) {
@@ -184,7 +209,10 @@ class PlaybackService : MediaSessionService() {
         generation++
         instance = null
         extraction.shutdownNow()
-        session?.release()
+        session?.let {
+            runCatching { removeSession(it) }
+            it.release()
+        }
         player.release()
         super.onDestroy()
     }

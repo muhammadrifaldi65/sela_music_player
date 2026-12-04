@@ -1,10 +1,11 @@
 import { useTranslation, t as tr, errorText } from "./i18n";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { playTrack, type Track } from "./playback";
+import { playTrack, type Entry, type Track } from "./playback";
 import { PlaylistPicker } from "./PlaylistPicker";
 import { useGenreDiscovery } from "./GenreDiscovery";
 import { CommunityPlaylists } from "./CommunityPlaylists";
+import { Replay } from "./Replay";
 type HomeShelf = { id: string; title: string; items: Track[]; error?: string };
 const categories = [
   {
@@ -39,22 +40,38 @@ export function Home() {
     setBusy(loading);
   }, []);
   return (
-    <>
-      <div className="home-chips">
-        <button type="button" disabled={busy} aria-label={tr("Segarkan Home")} aria-busy={busy} onClick={() => {
-          if (refreshing.current) return;
-          refreshing.current = true;
-          setBusy(true);
-          setGeneration((value) => value + 1);
-        }}>
-          {busy ? tr("Memuat…") : tr("Segarkan Home")}
-        </button>
-      </div>
-      <HomeContent key={generation} onLoadingChange={reportLoading} />
-    </>
+    <div className="home-root">
+      <HomeContent
+        key={generation}
+        onLoadingChange={reportLoading}
+        refreshControl={
+          <button
+            type="button"
+            className="home-refresh-btn"
+            disabled={busy}
+            aria-label={tr("Segarkan Home")}
+            aria-busy={busy}
+            onClick={() => {
+              if (refreshing.current) return;
+              refreshing.current = true;
+              setBusy(true);
+              setGeneration((value) => value + 1);
+            }}
+          >
+            {busy ? tr("Memuat…") : tr("Segarkan Home")}
+          </button>
+        }
+      />
+    </div>
   );
 }
-function HomeContent({ onLoadingChange }: { onLoadingChange: (loading: boolean) => void }) {
+function HomeContent({
+  onLoadingChange,
+  refreshControl,
+}: {
+  onLoadingChange: (loading: boolean) => void;
+  refreshControl: ReactNode;
+}) {
   const { t: tr, locale } = useTranslation();
   const recommendations = useGenreDiscovery();
   const [libraryLoading, setLibraryLoading] = useState(true);
@@ -167,34 +184,43 @@ function HomeContent({ onLoadingChange }: { onLoadingChange: (loading: boolean) 
             : publicShelves.filter((shelf) => shelf.title === filter);
   return (
     <section className="music-home" aria-busy={busy}>
-      <div className="home-chips" aria-label={tr("Filter Home")}>
-        {[
-          "Semua",
-          "Untuk kamu",
-          "New releases",
-          "Trending",
-          "Putar lagi",
-          "Koleksi",
-        ].map((label) => (
-          <button
-            key={label}
-            aria-pressed={filter === label}
-            onClick={() => setFilter(label)}
-          >
-            {tr(label)}
-          </button>
-        ))}
-        <button className="taste-button" onClick={recommendations.edit}>
-          {tr("Selera musik")}
-        </button>
-      </div>
       <div className="discovery-heading">
-        <h2>{tr("Musik untuk harimu")}</h2>
-        <p>
-          {tr(
-            "Temukan rilisan terbaru, dengarkan yang sedang ramai, atau putar favoritmu lagi.",
-          )}
-        </p>
+        <div className="discovery-heading-row">
+          <div>
+            <h2>{tr("Musik untuk harimu")}</h2>
+            <p>
+              {tr(
+                "Temukan rilisan terbaru, dengarkan yang sedang ramai, atau putar favoritmu lagi.",
+              )}
+            </p>
+          </div>
+          <div className="home-chips">
+            <button className="taste-button" onClick={recommendations.edit}>
+              {tr("Selera musik")}
+            </button>
+            {refreshControl}
+          </div>
+        </div>
+      </div>
+      <div className="home-topbar">
+        <div className="home-chips" aria-label={tr("Filter Home")}>
+          {[
+            "Semua",
+            "Untuk kamu",
+            "New releases",
+            "Trending",
+            "Putar lagi",
+            "Koleksi",
+          ].map((label) => (
+            <button
+              key={label}
+              aria-pressed={filter === label}
+              onClick={() => setFilter(label)}
+            >
+              {tr(label)}
+            </button>
+          ))}
+        </div>
       </div>
       {error && (
         <p role="alert">
@@ -243,7 +269,9 @@ function HomeContent({ onLoadingChange }: { onLoadingChange: (loading: boolean) 
                     aria-controls={`shelf-${shelf.id}`}
                     onClick={() => scrollShelf(shelf.id, -1)}
                   >
-                    ‹
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="m15 18-6-6 6-6" />
+                    </svg>
                   </button>
                   <button
                     aria-label={tr("Geser {title} ke kanan", {
@@ -252,7 +280,9 @@ function HomeContent({ onLoadingChange }: { onLoadingChange: (loading: boolean) 
                     aria-controls={`shelf-${shelf.id}`}
                     onClick={() => scrollShelf(shelf.id, 1)}
                   >
-                    ›
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="m9 18 6-6-6-6" />
+                    </svg>
                   </button>
                 </div>
               )}
@@ -334,7 +364,11 @@ function HomeContent({ onLoadingChange }: { onLoadingChange: (loading: boolean) 
                         alt=""
                         loading="lazy"
                       />
-                      <span aria-hidden="true">▶</span>
+                      <span aria-hidden="true">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M7.5 5.25c0-1.08 1.18-1.74 2.1-1.18l10.2 6.15a1.38 1.38 0 0 1 0 2.36L9.6 18.73c-.92.56-2.1-.1-2.1-1.18V5.25Z" />
+                        </svg>
+                      </span>
                     </button>
                     <div className="home-track-copy">
                       <strong title={t.title}>{t.title}</strong>
@@ -358,9 +392,62 @@ function HomeContent({ onLoadingChange }: { onLoadingChange: (loading: boolean) 
                           title: t.title,
                         })}
                       >
-                        <span aria-hidden="true">⋮</span>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <circle cx="6" cy="12" r="1.7" />
+                          <circle cx="12" cy="12" r="1.7" />
+                          <circle cx="18" cy="12" r="1.7" />
+                        </svg>
                       </summary>
                       <div className="track-menu-actions">
+                        <button
+                          onClick={async (event) => {
+                            const menu = event.currentTarget.closest("details");
+                            if (menu) {
+                              menu.open = false;
+                              menu.querySelector("summary")?.focus();
+                            }
+                            try {
+                              setNotice(tr("Menyiapkan radio dari “{title}”…", { title: t.title }));
+                              const entries = await invoke<Entry[]>("start_song_radio", { track: t });
+                              window.dispatchEvent(new Event("queue-changed"));
+                              if (entries[0]) {
+                                await playTrack(entries[0].track, entries[0].entry_id);
+                              }
+                              setNotice(
+                                tr("Radio dimulai dari “{title}” ({count} lagu).", {
+                                  title: t.title,
+                                  count: entries.length,
+                                }),
+                              );
+                            } catch (e) {
+                              setError(errorText(e));
+                            }
+                          }}
+                        >
+                          {tr("Mulai radio dari lagu ini")}
+                        </button>
+                        <button
+                          onClick={async (event) => {
+                            const menu = event.currentTarget.closest("details");
+                            if (menu) {
+                              menu.open = false;
+                              menu.querySelector("summary")?.focus();
+                            }
+                            try {
+                              await invoke("enqueue_next", { track: t });
+                              window.dispatchEvent(new Event("queue-changed"));
+                              setNotice(
+                                tr("{title} akan diputar berikutnya.", {
+                                  title: t.title,
+                                }),
+                              );
+                            } catch (e) {
+                              setError(errorText(e));
+                            }
+                          }}
+                        >
+                          {tr("Putar berikutnya")}
+                        </button>
                         <button
                           onClick={async (event) => {
                             const menu = event.currentTarget.closest("details");
@@ -454,6 +541,7 @@ type Listen = {
 };
 export function History() {
   const { t: tr, locale } = useTranslation();
+  const [tab, setTab] = useState<"history" | "replay">("history");
   const [rows, setRows] = useState<Listen[]>([]),
     [error, setError] = useState("");
   useEffect(() => {
@@ -485,47 +573,77 @@ export function History() {
     groups.set(date, group);
   }
   return (
-    <section>
-      <h2>{tr("Riwayat putar")}</h2>
-      <p>{tr("Lagu yang benar-benar mulai diputar di perangkat ini.")}</p>
-      {error && <p role="alert">{error}</p>}
-      {!rows.length && (
-        <p>{tr("Belum ada riwayat. Putar lagu dari Home atau pencarian.")}</p>
-      )}
-      {[...groups].map(([date, items]) => (
-        <section key={date}>
-          <h3>{date}</h3>
-          {items.map((row) => (
-            <article className="history-row" key={row.id}>
-              <img
-                src={`https://i.ytimg.com/vi/${row.video_id}/mqdefault.jpg`}
-                alt=""
-              />
-              <div>
-                <strong>{row.title}</strong>
-                <p>
-                  {row.artist} ·{" "}
-                  {new Date(row.played_at * 1000).toLocaleTimeString(
-                    locale === "id" ? "id-ID" : "en-US",
-                    { hour: "2-digit", minute: "2-digit" },
-                  )}
-                </p>
-              </div>
-              <button
-                onClick={() =>
-                  void playTrack({
-                    id: row.video_id,
-                    title: row.title,
-                    channel: row.artist,
-                  }).catch((e) => setError(errorText(e)))
-                }
-              >
-                {tr("Putar ulang")}
-              </button>
-            </article>
+    <section className="history-view">
+      <div className="history-header-row">
+        <div>
+          <h2>{tab === "replay" ? "Sela Replay" : tr("Riwayat putar")}</h2>
+          <p>
+            {tab === "replay"
+              ? tr("Statistik mendengarkan pribadimu di perangkat ini.")
+              : tr("Lagu yang benar-benar mulai diputar di perangkat ini.")}
+          </p>
+        </div>
+        <div className="home-chips" role="group" aria-label={tr("Tampilan riwayat")}>
+          <button
+            type="button"
+            aria-pressed={tab === "history"}
+            onClick={() => setTab("history")}
+          >
+            {tr("Riwayat putar")}
+          </button>
+          <button
+            type="button"
+            aria-pressed={tab === "replay"}
+            onClick={() => setTab("replay")}
+          >
+            Sela Replay
+          </button>
+        </div>
+      </div>
+      {tab === "replay" ? (
+        <Replay />
+      ) : (
+        <>
+          {error && <p role="alert">{error}</p>}
+          {!rows.length && (
+            <p>{tr("Belum ada riwayat. Putar lagu dari Home atau pencarian.")}</p>
+          )}
+          {[...groups].map(([date, items]) => (
+            <section className="history-group" key={date}>
+              <h3>{date}</h3>
+              {items.map((row) => (
+                <article className="history-row" key={row.id}>
+                  <img
+                    src={`https://i.ytimg.com/vi/${row.video_id}/mqdefault.jpg`}
+                    alt=""
+                  />
+                  <div>
+                    <strong>{row.title}</strong>
+                    <p>
+                      {row.artist} ·{" "}
+                      {new Date(row.played_at * 1000).toLocaleTimeString(
+                        locale === "id" ? "id-ID" : "en-US",
+                        { hour: "2-digit", minute: "2-digit" },
+                      )}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() =>
+                      void playTrack({
+                        id: row.video_id,
+                        title: row.title,
+                        channel: row.artist,
+                      }).catch((e) => setError(errorText(e)))
+                    }
+                  >
+                    {tr("Putar ulang")}
+                  </button>
+                </article>
+              ))}
+            </section>
           ))}
-        </section>
-      ))}
+        </>
+      )}
     </section>
   );
 }

@@ -64,4 +64,17 @@ Desktop.ini
 *.swp
 *.swo
 
+# Skills and AI agent configs
+.agent/
+.agents/
+.claude/
+.cursor/
+.gemini/
+skills/
+.README.md
+
+# Test suites (keep source code only on GitHub)
+/tests/
+/src-tauri/android/src/test/
+
 # Keep package-lock.json, Cargo.lock, Android sources and Gradle wrapper tracked.

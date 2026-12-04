@@ -1,3 +1,8 @@
 -keep class app.sela.playback.SelaPlugin { *; }
+-keep class app.sela.playback.PlaybackService { *; }
+-keep class app.sela.desktop.MainActivity { *; }
 -keep @app.tauri.annotation.InvokeArg class app.sela.playback.** { *; }
 -keep class org.schabi.newpipe.extractor.** { *; }
+-keep class org.mozilla.javascript.** { *; }
+-dontwarn org.mozilla.javascript.**
+-dontwarn org.schabi.newpipe.extractor.**

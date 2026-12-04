@@ -1,6 +1,9 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme. -->
-    <style name="Theme.sela" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Customize your theme here. -->
+    <style name="Theme.sela" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/sela_bg</item>
+        <item name="android:colorBackground">@color/sela_bg</item>
+        <item name="android:statusBarColor">@color/sela_bg</item>
+        <item name="android:navigationBarColor">@color/sela_surface</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

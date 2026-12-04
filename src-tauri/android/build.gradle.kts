@@ -7,7 +7,7 @@ android {
     namespace = "app.sela.playback"
     compileSdk = 36
     defaultConfig {
-        minSdk = 31
+        minSdk = 24
         consumerProguardFiles("consumer-rules.pro")
     }
     compileOptions {

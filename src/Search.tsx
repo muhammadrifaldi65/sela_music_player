@@ -1,7 +1,7 @@
 import { useTranslation, errorText } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { playTrack, type Track } from "./playback";
+import { playTrack, type Entry, type Track } from "./playback";
 import { PlaylistPicker } from "./PlaylistPicker";
 import { useGenreDiscovery } from "./GenreDiscovery";
 import { usePreferences } from "./Genres";
@@ -218,37 +218,94 @@ export function Search() {
       <div className="track-grid">
         {tracks.map((t) => (
           <article key={t.id}>
-            <img
-              width="96"
-              alt=""
-              src={`https://i.ytimg.com/vi/${encodeURIComponent(t.id)}/mqdefault.jpg`}
-            />
-            <div style={{ flex: 1 }}>
-              <strong>{t.title}</strong>
-              <p>{t.channel}</p>
+            <div className="track-result-main">
+              <button
+                type="button"
+                className="track-result-art"
+                aria-label={tr("Putar {title}", { title: t.title })}
+                onClick={() => void play(t)}
+              >
+                <img
+                  width="96"
+                  alt=""
+                  src={`https://i.ytimg.com/vi/${encodeURIComponent(t.id)}/mqdefault.jpg`}
+                />
+                <span aria-hidden="true">▶</span>
+              </button>
+              <div className="track-result-meta">
+                <strong title={t.title}>{t.title}</strong>
+                <p title={t.channel ?? undefined}>{t.channel}</p>
+              </div>
             </div>
-            <button onClick={() => void play(t)}>{tr("Putar")}</button>
-            <button onClick={() => { remember(query); setAdding(t); }}>
-              {tr("Tambah ke playlist")}
-            </button>
-            <button
-              onClick={async () => {
-                remember(query);
-                try {
-                  await invoke("enqueue", {
-                    track: { ...t, channel: t.channel ?? null },
-                  });
-                  window.dispatchEvent(new Event("queue-changed"));
-                  setNotice(
-                    tr("{title} ditambahkan ke antrean.", { title: t.title }),
-                  );
-                } catch (e) {
-                  setError(errorText(e));
-                }
-              }}
-            >
-              {tr("Tambah ke antrean")}
-            </button>
+            <div className="track-result-actions">
+              <button className="primary-button" onClick={() => void play(t)}>
+                {tr("Putar")}
+              </button>
+              <button
+                onClick={async () => {
+                  remember(query);
+                  try {
+                    setNotice(tr("Menyiapkan radio dari “{title}”…", { title: t.title }));
+                    const entries = await invoke<Entry[]>("start_song_radio", {
+                      track: { ...t, channel: t.channel ?? null },
+                    });
+                    window.dispatchEvent(new Event("queue-changed"));
+                    if (entries[0]) {
+                      await playTrack(entries[0].track, entries[0].entry_id);
+                    }
+                    setNotice(
+                      tr("Radio dimulai dari “{title}” ({count} lagu).", {
+                        title: t.title,
+                        count: entries.length,
+                      }),
+                    );
+                  } catch (e) {
+                    setError(errorText(e));
+                  }
+                }}
+              >
+                {tr("Mulai radio")}
+              </button>
+              <button
+                onClick={async () => {
+                  remember(query);
+                  try {
+                    await invoke("enqueue_next", {
+                      track: { ...t, channel: t.channel ?? null },
+                    });
+                    window.dispatchEvent(new Event("queue-changed"));
+                    setNotice(
+                      tr("{title} akan diputar berikutnya.", { title: t.title }),
+                    );
+                  } catch (e) {
+                    setError(errorText(e));
+                  }
+                }}
+              >
+                {tr("Putar berikutnya")}
+              </button>
+              <button onClick={() => { remember(query); setAdding(t); }}>
+                {tr("Tambah ke playlist")}
+              </button>
+              <button
+                onClick={async () => {
+                  remember(query);
+                  try {
+                    await invoke("enqueue", {
+                      track: { ...t, channel: t.channel ?? null },
+                    });
+                    window.dispatchEvent(new Event("queue-changed"));
+                    setNotice(
+                      tr("{title} ditambahkan ke antrean.", { title: t.title }),
+                    );
+                  } catch (e) {
+                    setError(errorText(e));
+                  }
+                }}
+              >
+                {tr("Tambah ke antrean")}
+              </button>
+            </div>
           </article>
         ))}
       </div>

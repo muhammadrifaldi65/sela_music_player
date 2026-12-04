@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { useSettings } from "./settings";
+import { SelaIcon } from "./SelaIcon";
 import { invoke } from "@tauri-apps/api/core";
 export type Genre = { id: string; label: string; query: string };
 type Preferences = { genres: Genre[]; selected: string[]; edit: () => void };
@@ -202,7 +203,10 @@ export function PreferenceGate({ children }: { children: ReactNode }) {
     return (
       <main className="genre-start">
         <section>
-          <p className="genre-brand">Sela</p>
+          <p className="genre-brand">
+            <SelaIcon size={32} />
+            <span>Sela</span>
+          </p>
           <GenreForm genres={genres} initial={[]} onSaved={setSelected} />
         </section>
       </main>

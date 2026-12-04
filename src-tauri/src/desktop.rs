@@ -1,7 +1,7 @@
 use crate::{
-    discord, extractor,
+    audio_fx, discord, extractor,
     library::{Entry, Track},
-    player, queue, video_surface, youtube, Store,
+    player, queue, smtc, video_surface, youtube, Store,
 };
 use std::{
     sync::Mutex,
@@ -356,17 +356,115 @@ pub async fn play(
     {
         return Err("Metadata lagu tidak valid".into());
     }
-    let (generation, mode, cached) = select(&app, track, entry_id, true, None)?;
+    let (generation, mode, cached) = select(&app, track.clone(), entry_id, true, None)?;
+    sync_smtc(&app, Some(&track), false);
     finish_load(&app, generation, video_id, mode, cached, 0.0).await
 }
+struct MiniWindowState {
+    active: bool,
+    previous_size: Option<(f64, f64)>,
+    previous_pos: Option<(i32, i32)>,
+}
+
+fn sync_smtc(app: &tauri::AppHandle, track: Option<&Track>, paused: bool) {
+    if let Some(state) = app.try_state::<smtc::SmtcState>() {
+        state.update(track, paused);
+    }
+}
+
+fn apply_audio_fx_to_player(player: &player::Player, fx: &audio_fx::AudioEffects) -> Result<(), String> {
+    let af = audio_fx::build_af_string(fx);
+    player.command(&["set", "af", &af])?;
+    player.command(&["set", "speed", &format!("{:.2}", fx.speed)])?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_audio_effects(app: tauri::AppHandle) -> Result<audio_fx::AudioEffects, String> {
+    let store = app.state::<Store>();
+    let db = store.0.lock().map_err(|e| e.to_string())?;
+    Ok(audio_fx::read(&db))
+}
+
+#[tauri::command]
+pub fn set_audio_effects(
+    effects: audio_fx::AudioEffects,
+    app: tauri::AppHandle,
+) -> Result<audio_fx::AudioEffects, String> {
+    audio_fx::validate(&effects)?;
+    {
+        let managed = lock(&app)?;
+        let engine = managed.lock().map_err(|e| e.to_string())?;
+        apply_audio_fx_to_player(&engine.player, &effects)?;
+    }
+    let store = app.state::<Store>();
+    let db = store.0.lock().map_err(|e| e.to_string())?;
+    audio_fx::persist(&db, &effects)?;
+    Ok(effects)
+}
+
+#[tauri::command]
+pub fn set_mini_player(enabled: bool, app: tauri::AppHandle) -> Result<bool, String> {
+    let Some(window) = app.get_webview_window("main") else {
+        return Err("Jendela utama tidak ditemukan".into());
+    };
+    let mini_state = app.state::<Mutex<MiniWindowState>>();
+    let mut mini = mini_state.lock().map_err(|e| e.to_string())?;
+    if mini.active == enabled {
+        return Ok(enabled);
+    }
+    if enabled {
+        let scale = window.scale_factor().unwrap_or(1.0);
+        if let Ok(size) = window.inner_size() {
+            mini.previous_size = Some((size.width as f64 / scale, size.height as f64 / scale));
+        }
+        if let Ok(pos) = window.outer_position() {
+            mini.previous_pos = Some((pos.x, pos.y));
+        }
+        let _ = window.unmaximize();
+        let _ = window.set_min_size(Some(tauri::Size::Logical(tauri::LogicalSize::new(
+            340.0, 132.0,
+        ))));
+        let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize::new(380.0, 148.0)));
+        let _ = window.set_always_on_top(true);
+        if let Ok(managed) = lock(&app) {
+            if let Ok(mut engine) = managed.lock() {
+                engine.bounds.4 = false;
+                let _ = update_surface(&app, &engine);
+            }
+        }
+    } else {
+        let _ = window.set_always_on_top(false);
+        let _ = window.set_min_size(Some(tauri::Size::Logical(tauri::LogicalSize::new(
+            600.0, 550.0,
+        ))));
+        let (w, h) = mini.previous_size.unwrap_or((1200.0, 800.0));
+        let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize::new(
+            w.max(600.0),
+            h.max(550.0),
+        )));
+        if let Some((x, y)) = mini.previous_pos {
+            let _ = window.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(
+                x, y,
+            )));
+        }
+    }
+    mini.active = enabled;
+    Ok(enabled)
+}
+
 #[tauri::command]
 pub fn set_paused(paused: bool, app: tauri::AppHandle) -> Result<(), String> {
-    let managed = lock(&app)?;
-    let mut engine = managed.lock().map_err(|e| e.to_string())?;
-    engine
-        .player
-        .command(&["set", "pause", if paused { "yes" } else { "no" }])?;
-    engine.state.paused = paused;
+    let track = {
+        let managed = lock(&app)?;
+        let mut engine = managed.lock().map_err(|e| e.to_string())?;
+        engine
+            .player
+            .command(&["set", "pause", if paused { "yes" } else { "no" }])?;
+        engine.state.paused = paused;
+        engine.state.track.clone()
+    };
+    sync_smtc(&app, track.as_ref(), paused);
     Ok(())
 }
 #[tauri::command]
@@ -541,6 +639,7 @@ async fn advance(
             }
         }
         let id = entry.track.id.clone();
+        let track_for_smtc = entry.track.clone();
         let (generation, mode, cached) = select(
             app,
             entry.track,
@@ -548,6 +647,7 @@ async fn advance(
             !automatic,
             Some(generation),
         )?;
+        sync_smtc(app, Some(&track_for_smtc), false);
         if automatic && repeat == "once" {
             let managed = lock(app)?;
             let mut engine = managed.lock().map_err(|e| e.to_string())?;
@@ -557,13 +657,22 @@ async fn advance(
         }
         finish_load(app, generation, id, mode, cached, 0.0).await
     } else {
-        let managed = lock(app)?;
-        let mut engine = managed.lock().map_err(|e| e.to_string())?;
-        if previous {
-            engine.player.command(&["seek", "0", "absolute+exact"])?;
-        } else if automatic {
-            engine.state.ended = true;
-            engine.state.paused = true;
+        let smtc_update = {
+            let managed = lock(app)?;
+            let mut engine = managed.lock().map_err(|e| e.to_string())?;
+            if previous {
+                engine.player.command(&["seek", "0", "absolute+exact"])?;
+                None
+            } else if automatic {
+                engine.state.ended = true;
+                engine.state.paused = true;
+                Some(engine.state.track.clone())
+            } else {
+                None
+            }
+        };
+        if let Some(track) = smtc_update {
+            sync_smtc(app, track.as_ref(), true);
         }
         Ok(())
     }
@@ -1039,6 +1148,11 @@ pub fn hotkey(app: &tauri::AppHandle, action: usize) {
         };
         if let Err(error) = result {
             engine.state.error = Some(error);
+        } else if action == 0 {
+            let track = engine.state.track.clone();
+            let paused = engine.state.paused;
+            drop(engine);
+            sync_smtc(app, track.as_ref(), paused);
         }
     }
 }
@@ -1080,6 +1194,7 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     {
         let store = app.state::<Store>();
         let db = store.0.lock().map_err(|e| e.to_string())?;
+        audio_fx::initialize(&db)?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS desktop_playback_options(id INTEGER PRIMARY KEY CHECK(id=1),repeat TEXT NOT NULL DEFAULT 'off',autoplay INTEGER NOT NULL DEFAULT 1);INSERT OR IGNORE INTO desktop_playback_options(id) VALUES(1);")?;
         (state.repeat, state.autoplay) = db.query_row(
             "SELECT repeat,autoplay FROM desktop_playback_options WHERE id=1",
@@ -1088,12 +1203,15 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         )?;
     }
     #[cfg(windows)]
-    let surface = video_surface::create(
-        app.get_webview_window("main")
-            .ok_or("Main window missing")?
-            .hwnd()?
-            .0 as isize,
-    )?;
+    let hwnd = app
+        .get_webview_window("main")
+        .ok_or("Main window missing")?
+        .hwnd()?
+        .0 as isize;
+    #[cfg(not(windows))]
+    let hwnd = 0isize;
+    #[cfg(windows)]
+    let surface = video_surface::create(hwnd)?;
     #[cfg(not(windows))]
     let surface = 0;
     let native = player::Player::with_surface(
@@ -1106,6 +1224,18 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         "vid",
         if state.mode == "video" { "auto" } else { "no" },
     ])?;
+    {
+        let store = app.state::<Store>();
+        let db = store.0.lock().map_err(|e| e.to_string())?;
+        let fx = audio_fx::read(&db);
+        let _ = apply_audio_fx_to_player(&native, &fx);
+    }
+    app.manage(smtc::SmtcState::new(hwnd, app.handle().clone()));
+    app.manage(Mutex::new(MiniWindowState {
+        active: false,
+        previous_size: None,
+        previous_pos: None,
+    }));
     app.manage(Mutex::new(Engine {
         player: native,
         state,
@@ -1173,6 +1303,8 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
     tray.build(app)?;
     if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_theme(Some(tauri::Theme::Dark));
+        let _ = window.set_background_color(Some(tauri::window::Color(15, 23, 41, 255)));
         let handle = app.handle().clone();
         window.on_window_event(move |event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {

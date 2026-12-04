@@ -67,6 +67,76 @@ pub fn reorder(db: &mut Connection, playlist: i64, ids: Vec<i64>) -> Result<(), 
     }
     transaction.commit().map_err(|e| e.to_string())
 }
+pub fn sort(db: &mut Connection, playlist: i64, by: &str) -> Result<Vec<Entry>, String> {
+    if !matches!(by, "title" | "artist" | "newest") {
+        return Err("Mode urutan tidak valid".into());
+    }
+    let transaction = db.transaction().map_err(|e| e.to_string())?;
+    let mut rows = entries(&transaction, playlist)?;
+    match by {
+        "title" => rows.sort_by(|a, b| {
+            a.track
+                .title
+                .to_lowercase()
+                .cmp(&b.track.title.to_lowercase())
+                .then_with(|| a.entry_id.cmp(&b.entry_id))
+        }),
+        "artist" => rows.sort_by(|a, b| {
+            let aa = a.track.channel.as_deref().unwrap_or("").to_lowercase();
+            let bb = b.track.channel.as_deref().unwrap_or("").to_lowercase();
+            aa.cmp(&bb)
+                .then_with(|| {
+                    a.track
+                        .title
+                        .to_lowercase()
+                        .cmp(&b.track.title.to_lowercase())
+                })
+                .then_with(|| a.entry_id.cmp(&b.entry_id))
+        }),
+        "newest" => rows.sort_by(|a, b| b.entry_id.cmp(&a.entry_id)),
+        _ => {}
+    }
+    for (position, row) in rows.iter().enumerate() {
+        transaction
+            .execute(
+                "UPDATE playlist_entries SET position=?1 WHERE id=?2 AND playlist_id=?3",
+                params![position as i64, row.entry_id, playlist],
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    transaction.commit().map_err(|e| e.to_string())?;
+    Ok(rows)
+}
+pub fn deduplicate(db: &mut Connection, playlist: i64) -> Result<usize, String> {
+    let transaction = db.transaction().map_err(|e| e.to_string())?;
+    let rows = entries(&transaction, playlist)?;
+    let mut seen = std::collections::HashSet::new();
+    let mut kept = Vec::new();
+    let mut removed = 0usize;
+    for row in rows {
+        if seen.insert(row.track.id.clone()) {
+            kept.push(row.entry_id);
+        } else {
+            transaction
+                .execute(
+                    "DELETE FROM playlist_entries WHERE id=?1 AND playlist_id=?2",
+                    params![row.entry_id, playlist],
+                )
+                .map_err(|e| e.to_string())?;
+            removed += 1;
+        }
+    }
+    for (position, id) in kept.iter().enumerate() {
+        transaction
+            .execute(
+                "UPDATE playlist_entries SET position=?1 WHERE id=?2 AND playlist_id=?3",
+                params![position as i64, id, playlist],
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    transaction.commit().map_err(|e| e.to_string())?;
+    Ok(removed)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -97,5 +167,33 @@ mod tests {
         assert_eq!(entries(&db, 1).unwrap()[0].entry_id, b);
         db.execute("DELETE FROM playlists WHERE id=1", []).unwrap();
         assert!(entries(&db, 1).unwrap().is_empty());
+    }
+    #[test]
+    fn sort_and_deduplicate_playlist_cleanly() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch("PRAGMA foreign_keys=ON; CREATE TABLE playlists(id INTEGER PRIMARY KEY); INSERT INTO playlists VALUES(1);").unwrap();
+        initialize(&db).unwrap();
+        for (id, title, artist) in [
+            ("bbbbbbbbbbb", "Zebra", Some("Charlie")),
+            ("aaaaaaaaaaa", "Alpha", Some("Bravo")),
+            ("bbbbbbbbbbb", "Zebra", Some("Charlie")),
+        ] {
+            add(
+                &db,
+                1,
+                Track {
+                    id: id.into(),
+                    title: title.into(),
+                    channel: artist.map(str::to_owned),
+                },
+            )
+            .unwrap();
+        }
+        let removed = deduplicate(&mut db, 1).unwrap();
+        assert_eq!(removed, 1);
+        let sorted = sort(&mut db, 1, "title").unwrap();
+        assert_eq!(sorted.len(), 2);
+        assert_eq!(sorted[0].track.title, "Alpha");
+        assert_eq!(sorted[1].track.title, "Zebra");
     }
 }
