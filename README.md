@@ -6,7 +6,7 @@
 
 Sela menggabungkan pencarian musik YouTube, discovery dari YouTube Music, playlist lokal, lirik, dan Discord Rich Presence dalam aplikasi berbasis Tauri. Tidak perlu akun Sela atau backend aplikasi yang di-host sendiri. Playlist, antrean, riwayat, dan preferensi genre disimpan secara lokal menggunakan SQLite.
 
-**Status:** versi pengembangan `0.1.2`. Target utama Windows x64. Port Android masih dalam pengembangan; belum ada APK atau verifikasi playback Android.
+**Status:** versi pengembangan `0.2.0`. Target utama Windows x64. Port Android sudah ada.
 
 ## Fitur
 
@@ -124,7 +124,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 npm run tauri -- build --bundles nsis
 ```
 
-Installer Windows versi 0.1.2 dihasilkan di `src-tauri/target/release/bundle/nsis/Sela_0.1.2_x64-setup.exe` pada build Windows x64 tanpa `--target` khusus. Konfigurasi Windows otomatis menyertakan yt-dlp, libmpv, dan Node.js; pengguna installer tidak perlu menyalin ketiga runtime tersebut secara manual. Mesin build memerlukan akses jaringan untuk dependency dan komponen bundler yang belum di-cache. Jangan commit installer ke repository; gunakan GitHub Releases jika ingin membagikannya setelah verifikasi dan pemenuhan lisensi dependency.
+Installer Windows versi 0.2.0 dihasilkan di `src-tauri/target/release/bundle/nsis/Sela_0.2.0_x64-setup.exe` pada build Windows x64 tanpa `--target` khusus. Konfigurasi Windows otomatis menyertakan yt-dlp, libmpv, dan Node.js; pengguna installer tidak perlu menyalin ketiga runtime tersebut secara manual. Mesin build memerlukan akses jaringan untuk dependency dan komponen bundler yang belum di-cache. Jangan commit installer ke repository; gunakan GitHub Releases jika ingin membagikannya setelah verifikasi dan pemenuhan lisensi dependency.
 
 ## Struktur proyek
 
