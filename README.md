@@ -30,11 +30,8 @@ Sela menggabungkan pencarian musik YouTube, discovery dari YouTube Music, playli
 - **Pengaturan** — bahasa Indonesia/English, riwayat, tray, startup dan notifikasi opt-in, tampilan glass/glow, mode/volume awal, pintasan global, Discord, Last.fm, cache, dan impor/ekspor playlist. Preferensi disimpan lokal; konflik pintasan dilaporkan.
 - **Last.fm** — memerlukan kunci/rahasia aplikasi dan otorisasi akun melalui Settings. Kredensial Windows dilindungi DPAPI; pengiriman scrobble menggunakan waktu dengar aktual dan antrean retry lokal.
 
-Streaming, discovery, artwork, dan lirik memerlukan internet serta ketersediaan layanan sumber. Penyimpanan lokal bukan fitur unduh musik offline.
-<img width="1917" height="1025" alt="Screenshot 2026-10-14 225650" src="https://github.com/user-attachments/assets/73798a40-975e-4a1d-8b33-7ed52f1e97ab" />
-<img width="1917" height="1028" alt="Screenshot 2026-10-14 225725" src="https://github.com/user-attachments/assets/b4a11ed3-a6b7-485d-9d07-8c9b6393c189" />
-<img width="1917" height="1022" alt="image" src="https://github.com/user-attachments/assets/0e3fc84a-e5ca-4529-95c0-3a79819dc661" />
-<img width="1917" height="1022" alt="image" src="https://github.com/user-attachments/assets/fe5756cc-5a6b-4cde-bf43-98968e1dfe57" />
+Streaming, discovery, artwork, dan lirik memerlukan internet serta ketersediaan layanan sumber. Penyimpanan lokal.
+
 
 Track antrean berikutnya disiapkan lebih awal bila tersedia; klik lagu langsung menampilkan status penyiapan. Lirik mulai disiapkan bersamaan dengan ekstraksi audio/video, tanpa menunggu panel lirik atau durasi media; hasil di-cache dan disesuaikan saat durasi tersedia. Respons penyedia tetap dapat terlambat atau terkena rate-limit. Animasi menghormati pengaturan reduced motion.
 
