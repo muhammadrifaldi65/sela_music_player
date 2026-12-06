@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { playback } from "./playback";
 import { useLyrics, selectLyricProvider, searchLyricsOverride } from "./lyricState";
+import { LyricCardDialog } from "./LyricCardDialog";
 import { useTranslation } from "./i18n";
 const errorMessages: Record<string, string> = {
   metadata: "Metadata belum cukup untuk mencari lirik.",
@@ -15,6 +16,7 @@ export function Lyrics() {
   const [position, setPosition] = useState(playback.state?.position ?? 0),
     [seekError, setSeekError] = useState("");
   const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [cardOpen, setCardOpen] = useState(false);
   const [offset, setOffset] = useState(0);
   const [pending, setPending] = useState(false);
   const [sourceError, setSourceError] = useState("");
@@ -152,9 +154,24 @@ export function Lyrics() {
         <p className="plain-lyrics">{result?.plainLyrics ?? ""}</p>
       )}
       <footer className="lyrics-footer">
-        <button ref={sourceButton} aria-expanded={sourcesOpen} aria-controls={sourceMenuId} disabled={!lyrics.trackId} onClick={() => setSourcesOpen(!sourcesOpen)}>
-          {t("Sumber lirik")}: {lyrics.providers?.find((p) => p.id === lyrics.resolvedProvider)?.name ?? lyrics.resolvedProvider ?? t("Otomatis")} · {lines.length ? t("Sinkron") : t("Tanpa sinkronisasi")}
-        </button>
+        <div className="lyrics-footer-bar">
+          <button ref={sourceButton} aria-expanded={sourcesOpen} aria-controls={sourceMenuId} disabled={!lyrics.trackId} onClick={() => setSourcesOpen(!sourcesOpen)}>
+            {t("Sumber lirik")}: {lyrics.providers?.find((p) => p.id === lyrics.resolvedProvider)?.name ?? lyrics.resolvedProvider ?? t("Otomatis")} · {lines.length ? t("Sinkron") : t("Tanpa sinkronisasi")}
+          </button>
+          {(lines.length > 0 || !!result?.plainLyrics?.trim()) && track && (
+            <button
+              type="button"
+              className="lyric-share-btn"
+              onClick={() => setCardOpen(true)}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="3" />
+                <path d="M7 9h10M7 13h7M7 17h4" />
+              </svg>
+              {t("Bagikan kartu lirik")}
+            </button>
+          )}
+        </div>
         {sourcesOpen && <section id={sourceMenuId} className="lyrics-source-menu" aria-label={t("Sumber lirik")} aria-busy={pending}
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
@@ -190,6 +207,17 @@ export function Lyrics() {
           {sourceError && <p role="alert">{sourceError}</p>}
         </section>}
       </footer>
+      <LyricCardDialog
+        open={cardOpen}
+        onClose={() => setCardOpen(false)}
+        track={track ?? null}
+        lines={
+          lines.length > 0
+            ? lines.map((l) => l.text)
+            : (result?.plainLyrics ?? "").split(/\r?\n/)
+        }
+        initialIndex={active >= 0 ? active : 0}
+      />
     </section>
   );
 }

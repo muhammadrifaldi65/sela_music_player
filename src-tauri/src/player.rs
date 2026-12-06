@@ -127,6 +127,28 @@ impl Player {
         }
         Ok(value.is_finite().then_some(value))
     }
+    pub fn string(&self, name: &str) -> Option<String> {
+        let name = CString::new(name).ok()?;
+        unsafe {
+            let get = self
+                .library
+                .get::<unsafe extern "C" fn(Handle, *const c_char) -> *mut c_char>(
+                    b"mpv_get_property_string\0",
+                )
+                .ok()?;
+            let free = self
+                .library
+                .get::<unsafe extern "C" fn(*mut c_void)>(b"mpv_free\0")
+                .ok()?;
+            let ptr = get(self.handle, name.as_ptr());
+            if ptr.is_null() {
+                return None;
+            }
+            let text = std::ffi::CStr::from_ptr(ptr).to_string_lossy().into_owned();
+            free(ptr.cast());
+            (!text.is_empty()).then_some(text)
+        }
+    }
     pub fn flag(&self, name: &str) -> Result<bool, String> {
         let name = CString::new(name).map_err(|_| "Properti tidak valid")?;
         let mut value = 0i32;

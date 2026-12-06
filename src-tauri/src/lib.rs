@@ -7,6 +7,7 @@ mod data_management;
 mod desktop;
 #[cfg(not(target_os = "android"))]
 mod discord;
+mod discovery;
 #[cfg(not(target_os = "android"))]
 mod extractor;
 mod history;
@@ -17,6 +18,7 @@ mod lyrics;
 mod mobile;
 #[cfg(any(target_os = "android", test))]
 mod native_store;
+mod offline;
 #[cfg(not(target_os = "android"))]
 mod player;
 mod playlist_import;
@@ -28,6 +30,8 @@ mod scrobbling;
 mod settings;
 #[cfg(not(target_os = "android"))]
 mod smtc;
+mod sync;
+mod updater;
 #[cfg(not(target_os = "android"))]
 mod video_surface;
 #[cfg(not(target_os = "android"))]
@@ -46,18 +50,28 @@ struct Store(Arc<Mutex<Connection>>);
 struct Playlist {
     id: i64,
     name: String,
+    cover_video_id: Option<String>,
+    track_count: i64,
 }
 #[tauri::command]
 fn playlists(store: tauri::State<Store>) -> Result<Vec<Playlist>, String> {
     let db = store.0.lock().map_err(|e| e.to_string())?;
     let mut statement = db
-        .prepare("SELECT id,name FROM playlists ORDER BY id DESC")
+        .prepare(
+            "SELECT p.id, p.name,
+                (SELECT pe.video_id FROM playlist_entries pe WHERE pe.playlist_id = p.id ORDER BY pe.position ASC, pe.id ASC LIMIT 1) AS cover_video_id,
+                (SELECT COUNT(*) FROM playlist_entries pe WHERE pe.playlist_id = p.id) AS track_count
+             FROM playlists p
+             ORDER BY p.id DESC",
+        )
         .map_err(|e| e.to_string())?;
     let result = statement
         .query_map([], |r| {
             Ok(Playlist {
                 id: r.get(0)?,
                 name: r.get(1)?,
+                cover_video_id: r.get(2)?,
+                track_count: r.get(3)?,
             })
         })
         .map_err(|e| e.to_string())?
@@ -176,6 +190,66 @@ async fn replace_queue_from_playlist(
 }
 
 #[tauri::command]
+async fn play_playlist_shuffled(
+    playlist_id: i64,
+    store: tauri::State<'_, Store>,
+    app: tauri::AppHandle,
+) -> Result<Vec<library::Entry>, String> {
+    let mut tracks: Vec<library::Track> = {
+        let db = store.0.lock().map_err(|e| e.to_string())?;
+        library::entries(&db, playlist_id)?
+            .into_iter()
+            .map(|e| e.track)
+            .collect()
+    };
+    if tracks.is_empty() {
+        return Err("Playlist masih kosong".into());
+    }
+    shuffle_tracks(&mut tracks);
+    let entries = {
+        let mut db = store.0.lock().map_err(|e| e.to_string())?;
+        queue::replace_with_tracks(&mut db, &tracks)?
+    };
+    sync_queue(&app, &store).await?;
+    Ok(entries)
+}
+
+#[tauri::command]
+async fn clear_upcoming_queue(
+    store: tauri::State<'_, Store>,
+    app: tauri::AppHandle,
+) -> Result<usize, String> {
+    let removed = {
+        let mut db = store.0.lock().map_err(|e| e.to_string())?;
+        queue::clear_upcoming(&mut db)?
+    };
+    sync_queue(&app, &store).await?;
+    Ok(removed)
+}
+
+#[tauri::command]
+fn save_queue_as_playlist(name: String, store: tauri::State<Store>) -> Result<i64, String> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 120 {
+        return Err("Nama playlist harus 1–120 karakter".into());
+    }
+    let mut db = store.0.lock().map_err(|e| e.to_string())?;
+    let items = queue::entries(&db)?;
+    if items.is_empty() {
+        return Err("Antrean masih kosong.".into());
+    }
+    let tx = db.transaction().map_err(|e| e.to_string())?;
+    tx.execute("INSERT INTO playlists(name) VALUES (?1)", params![name])
+        .map_err(|e| e.to_string())?;
+    let playlist_id = tx.last_insert_rowid();
+    for item in items {
+        library::add(&tx, playlist_id, item.track)?;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(playlist_id)
+}
+
+#[tauri::command]
 fn queue_entries(store: tauri::State<Store>) -> Result<Vec<library::Entry>, String> {
     let db = store.0.lock().map_err(|e| e.to_string())?;
     queue::entries(&db)
@@ -223,7 +297,13 @@ async fn start_song_radio(
     store: tauri::State<'_, Store>,
     app: tauri::AppHandle,
 ) -> Result<Vec<library::Entry>, String> {
-    let candidates = recommendations::radio(&track.id).await?;
+    let region = {
+        let db = store.0.lock().map_err(|e| e.to_string())?;
+        discovery::read_region_and_reset(&db)
+            .map(|(r, _)| r)
+            .unwrap_or_else(|_| discovery::DEFAULT_REGION.to_string())
+    };
+    let candidates = recommendations::radio_in(&track.id, &region).await?;
     let mut tracks = vec![track.clone()];
     let mut seen = std::collections::HashSet::new();
     seen.insert(track.id.clone());
@@ -305,6 +385,145 @@ async fn sync_queue(_app: &tauri::AppHandle, _store: &Store) -> Result<(), Strin
 }
 
 #[tauri::command]
+fn offline_tracks(store: tauri::State<Store>) -> Result<offline::OfflineLibrary, String> {
+    let db = store.0.lock().map_err(|e| e.to_string())?;
+    offline::list(&db)
+}
+
+#[tauri::command]
+fn remove_offline_track(video_id: String, store: tauri::State<Store>) -> Result<(), String> {
+    let db = store.0.lock().map_err(|e| e.to_string())?;
+    offline::remove(&db, &video_id)
+}
+
+#[tauri::command]
+fn clear_all_offline_tracks(store: tauri::State<Store>) -> Result<usize, String> {
+    let db = store.0.lock().map_err(|e| e.to_string())?;
+    offline::clear_all(&db)
+}
+
+fn shuffle_tracks(tracks: &mut [library::Track]) {
+    if tracks.len() < 2 {
+        return;
+    }
+    let mut seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0x517cc1b727220a95);
+    for i in (1..tracks.len()).rev() {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        let j = (seed as usize) % (i + 1);
+        tracks.swap(i, j);
+    }
+}
+
+#[tauri::command]
+async fn play_liked_tracks(
+    shuffle: Option<bool>,
+    store: tauri::State<'_, Store>,
+    app: tauri::AppHandle,
+) -> Result<Vec<library::Entry>, String> {
+    let mut tracks = {
+        let db = store.0.lock().map_err(|e| e.to_string())?;
+        discovery::read_liked_tracks(&db)?
+    };
+    if tracks.is_empty() {
+        return Err("Belum ada lagu yang disukai.".into());
+    }
+    if shuffle.unwrap_or(false) {
+        shuffle_tracks(&mut tracks);
+    }
+    let entries = {
+        let mut db = store.0.lock().map_err(|e| e.to_string())?;
+        queue::replace_with_tracks(&mut db, &tracks)?
+    };
+    sync_queue(&app, &store).await?;
+    Ok(entries)
+}
+
+#[tauri::command]
+async fn play_offline_tracks(
+    shuffle: Option<bool>,
+    store: tauri::State<'_, Store>,
+    app: tauri::AppHandle,
+) -> Result<Vec<library::Entry>, String> {
+    let mut tracks: Vec<library::Track> = {
+        let db = store.0.lock().map_err(|e| e.to_string())?;
+        offline::list(&db)?
+            .items
+            .into_iter()
+            .map(|item| library::Track {
+                id: item.id,
+                title: item.title,
+                channel: item.channel,
+            })
+            .collect()
+    };
+    if tracks.is_empty() {
+        return Err("Belum ada lagu yang tersimpan offline.".into());
+    }
+    if shuffle.unwrap_or(false) {
+        shuffle_tracks(&mut tracks);
+    }
+    let entries = {
+        let mut db = store.0.lock().map_err(|e| e.to_string())?;
+        queue::replace_with_tracks(&mut db, &tracks)?
+    };
+    sync_queue(&app, &store).await?;
+    Ok(entries)
+}
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0];
+        let b1 = *chunk.get(1).unwrap_or(&0);
+        let b2 = *chunk.get(2).unwrap_or(&0);
+        out.push(TABLE[(b0 >> 2) as usize] as char);
+        out.push(TABLE[(((b0 & 0x03) << 4) | (b1 >> 4)) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[(((b1 & 0x0f) << 2) | (b2 >> 6)) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(b2 & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+#[tauri::command]
+async fn fetch_artwork_data_url(video_id: String) -> Result<String, String> {
+    if !offline::valid_id(&video_id) {
+        return Err("ID video tidak valid.".into());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .user_agent("Mozilla/5.0")
+        .build()
+        .map_err(|e| e.to_string())?;
+    for variant in ["maxresdefault.jpg", "sddefault.jpg", "hqdefault.jpg"] {
+        let url = format!("https://i.ytimg.com/vi/{video_id}/{variant}");
+        if let Ok(resp) = client.get(&url).send().await {
+            if resp.status().is_success() {
+                if let Ok(bytes) = resp.bytes().await {
+                    if bytes.len() > 1024 && bytes.len() <= 3 * 1024 * 1024 {
+                        return Ok(format!("data:image/jpeg;base64,{}", encode_base64(&bytes)));
+                    }
+                }
+            }
+        }
+    }
+    Err("Cover lagu tidak ditemukan.".into())
+}
+
+#[tauri::command]
 fn platform() -> &'static str {
     if cfg!(target_os = "android") {
         "android"
@@ -336,6 +555,8 @@ pub fn run() {
         queue::initialize(&db)?;
         history::initialize(&db)?;
         preferences::initialize(&db)?;
+        discovery::initialize(&db)?;
+        offline::initialize(&db)?;
         settings::initialize(&db)?;
         app.manage(settings::SettingsState(Mutex::new(settings::read_settings(&db)?)));
         #[cfg(not(target_os = "android"))]
@@ -375,6 +596,11 @@ pub fn run() {
         shuffle_queue,
         start_song_radio,
         replace_queue_from_playlist,
+        play_playlist_shuffled,
+        clear_upcoming_queue,
+        save_queue_as_playlist,
+        updater::check_app_update,
+        updater::update_download_progress,
         reorder_queue,
         remove_queue_entry,
         select_queue_entry,
@@ -382,6 +608,25 @@ pub fn run() {
         history::listening_history,
         history::listening_stats,
         home::music_home,
+        discovery::get_discovery_profile,
+        discovery::set_discovery_region,
+        discovery::submit_track_feedback,
+        discovery::reset_home_activity,
+        discovery::discovery_feed,
+        discovery::liked_tracks,
+        play_liked_tracks,
+        offline_tracks,
+        save_offline_track,
+        remove_offline_track,
+        clear_all_offline_tracks,
+        play_offline_tracks,
+        fetch_artwork_data_url,
+        share_file,
+        sync::sync_start_host,
+        sync::sync_stop_host,
+        sync::sync_pull_from_host,
+        sync::sync_export_json,
+        sync::sync_import_json,
         community::community_playlists,
         community::community_playlist_tracks,
         community::save_community_playlist,
@@ -416,7 +661,9 @@ pub fn run() {
         data_management::clear_cache,
         data_management::export_playlists,
         data_management::import_playlists,
-        data_management::delete_listening_history
+        data_management::delete_listening_history,
+        updater::download_and_install_update,
+        updater::open_external_url
     ]);
     #[cfg(target_os = "android")]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -445,6 +692,11 @@ pub fn run() {
         shuffle_queue,
         start_song_radio,
         replace_queue_from_playlist,
+        play_playlist_shuffled,
+        clear_upcoming_queue,
+        save_queue_as_playlist,
+        updater::check_app_update,
+        updater::update_download_progress,
         reorder_queue,
         remove_queue_entry,
         select_queue_entry,
@@ -452,6 +704,25 @@ pub fn run() {
         history::listening_history,
         history::listening_stats,
         home::music_home,
+        discovery::get_discovery_profile,
+        discovery::set_discovery_region,
+        discovery::submit_track_feedback,
+        discovery::reset_home_activity,
+        discovery::discovery_feed,
+        discovery::liked_tracks,
+        play_liked_tracks,
+        offline_tracks,
+        save_offline_track,
+        remove_offline_track,
+        clear_all_offline_tracks,
+        play_offline_tracks,
+        fetch_artwork_data_url,
+        share_file,
+        sync::sync_start_host,
+        sync::sync_stop_host,
+        sync::sync_pull_from_host,
+        sync::sync_export_json,
+        sync::sync_import_json,
         community::community_playlists,
         community::community_playlist_tracks,
         community::save_community_playlist,
@@ -467,7 +738,9 @@ pub fn run() {
         preferences::music_preferences,
         preferences::save_music_preferences,
         settings::get_app_settings,
-        settings::save_app_settings
+        settings::save_app_settings,
+        set_mobile_audio_quality,
+        open_external_url
     ]);
     builder
         .run(tauri::generate_context!())

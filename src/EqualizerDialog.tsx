@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { errorText, useTranslation } from "./i18n";
+import { setCrossfadeSecs } from "./crossfade";
 
 export type AudioEffects = {
   enabled: boolean;
@@ -8,6 +9,9 @@ export type AudioEffects = {
   bands: [number, number, number, number, number, number];
   normalize: boolean;
   speed: number;
+  crossfadeSecs?: number;
+  audioQuality?: "saver" | "standard" | "highest";
+  directAudio?: boolean;
 };
 
 const BAND_LABELS = ["60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "7.5 kHz", "14 kHz"];
@@ -56,6 +60,7 @@ export function EqualizerDialog({ onClose }: { onClose: () => void }) {
     try {
       const saved = await invoke<AudioEffects>("set_audio_effects", { effects: next });
       setFx(saved);
+      setCrossfadeSecs(saved.crossfadeSecs ?? 0);
       setNotice(t("Efek audio diterapkan."));
     } catch (e) {
       setError(errorText(e));
@@ -93,6 +98,51 @@ export function EqualizerDialog({ onClose }: { onClose: () => void }) {
         <p role="status">{t("Memuat…")}</p>
       ) : (
         <div className="eq-body">
+          <div className="eq-section">
+            <div className="eq-section-head">
+              <strong>{t("Kualitas audio streaming")}</strong>
+              <span className="eq-value-pill">
+                {(fx.audioQuality ?? "highest") === "saver"
+                  ? t("Hemat Data")
+                  : (fx.audioQuality ?? "highest") === "standard"
+                    ? t("Standar")
+                    : t("Tertinggi (Opus)")}
+              </span>
+            </div>
+            <div className="home-chips" role="group" aria-label={t("Kualitas audio streaming")}>
+              {(
+                [
+                  ["saver", "Hemat (≤96 kbps)"],
+                  ["standard", "Standar (≤160 kbps)"],
+                  ["highest", "Tertinggi (Opus / Hi-Res)"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={(fx.audioQuality ?? "highest") === id}
+                  onClick={() => void apply({ ...fx, audioQuality: id })}
+                >
+                  {t(label)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <label className="settings-row">
+            <span>
+              <strong>{t("Mode Direct (Bit-Perfect Bypass)")}</strong>
+              <small>
+                {t("Matikan seluruh filter DSP/EQ untuk suara murni tanpa pewarnaan — ideal untuk file lokal Lossless FLAC/WAV.")}
+              </small>
+            </span>
+            <input
+              type="checkbox"
+              checked={Boolean(fx.directAudio)}
+              onChange={(e) => void apply({ ...fx, directAudio: e.target.checked })}
+            />
+          </label>
+
           <label className="settings-row">
             <span>
               <strong>{t("Normalisasi volume")}</strong>
@@ -136,6 +186,29 @@ export function EqualizerDialog({ onClose }: { onClose: () => void }) {
                 onChange={(e) => void apply({ ...fx, speed: Number(e.target.value) })}
               />
             </div>
+          </div>
+
+          <div className="eq-section">
+            <div className="eq-section-head">
+              <strong>{t("Crossfade antar lagu")}</strong>
+              <span className="eq-value-pill">
+                {(fx.crossfadeSecs ?? 0) === 0
+                  ? t("Mati")
+                  : `${fx.crossfadeSecs ?? 0}s`}
+              </span>
+            </div>
+            <input
+              aria-label={t("Crossfade antar lagu")}
+              type="range"
+              min="0"
+              max="10"
+              step="1"
+              value={fx.crossfadeSecs ?? 0}
+              style={{ "--range-progress": `${((fx.crossfadeSecs ?? 0) / 10) * 100}%` } as CSSProperties}
+              onChange={(e) =>
+                void apply({ ...fx, crossfadeSecs: Number(e.target.value) })
+              }
+            />
           </div>
 
           <label className="settings-row">
@@ -212,6 +285,9 @@ export function EqualizerDialog({ onClose }: { onClose: () => void }) {
                   bands: [0, 0, 0, 0, 0, 0],
                   normalize: false,
                   speed: 1.0,
+                  crossfadeSecs: 0,
+                  audioQuality: "highest",
+                  directAudio: false,
                 })
               }
             >

@@ -16,15 +16,42 @@ import { PreferenceGate } from "./Genres";
 import { Settings } from "./SettingsDialog";
 import { ImportPlaylistDialog } from "./ImportPlaylistDialog";
 import { EqualizerDialog } from "./EqualizerDialog";
+import { SleepTimerDialog } from "./SleepTimerDialog";
+import { SyncDialog } from "./SyncDialog";
+import { ShortcutsDialog } from "./ShortcutsDialog";
+import { WhatsNewDialog, shouldShowWhatsNew } from "./WhatsNewDialog";
+import {
+  UpdateDialog,
+  isUpdateVersionSkipped,
+  type UpdateCheckResult,
+} from "./UpdateDialog";
+import { LikedSongs } from "./LikedSongs";
+import { OfflineTracks } from "./OfflineTracks";
 import { MiniPlayer } from "./MiniPlayer";
 import { SelaIcon } from "./SelaIcon";
+import { ToastHost, showToast } from "./toast";
 import { useSettings } from "./settings";
 import { platform } from "./playback";
 import { initializeLyrics } from "./lyricState";
+import { initializeSleepTimer } from "./sleepTimer";
+import { initializeCrossfade } from "./crossfade";
+import { initializeLastSession } from "./lastSession";
+import { initializeKeyboardShortcuts } from "./shortcuts";
+import { initializeOfflineStore } from "./offlineStore";
 
 initializeLyrics();
+initializeSleepTimer();
+initializeCrossfade();
+initializeLastSession();
+initializeKeyboardShortcuts();
+initializeOfflineStore();
 
-type Playlist = { id: number; name: string };
+type Playlist = {
+  id: number;
+  name: string;
+  cover_video_id?: string | null;
+  track_count?: number;
+};
 
 function NavIcon({ id }: { id: string }) {
   switch (id) {
@@ -74,6 +101,12 @@ function App() {
   useSettings();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [eqOpen, setEqOpen] = useState(false);
+  const [sleepOpen, setSleepOpen] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(() => shouldShowWhatsNew());
+  const [availableUpdate, setAvailableUpdate] =
+    useState<UpdateCheckResult | null>(null);
   const [miniMode, setMiniMode] = useState(false);
   const [isDesktop, setIsDesktop] = useState(true);
   const [importOpen, setImportOpen] = useState(false);
@@ -83,7 +116,14 @@ function App() {
     void platform
       .then((value) => {
         document.documentElement.dataset.platform = value;
-        setIsDesktop(value !== "android");
+        const isDesk = value !== "android";
+        setIsDesktop(isDesk);
+        if (!isDesk) {
+          const savedQuality = localStorage.getItem("sela.audioQuality");
+          if (savedQuality && ["saver", "standard", "highest"].includes(savedQuality)) {
+            void invoke("set_mobile_audio_quality", { quality: savedQuality }).catch(() => {});
+          }
+        }
       })
       .catch(() => {});
   }, []);
@@ -141,9 +181,82 @@ function App() {
       setSelected((event as CustomEvent<number>).detail);
       setPage("library");
     };
+    const openSleep = () => setSleepOpen(true);
+    const openSync = () => setSyncOpen(true);
+    const openShortcuts = () => setShortcutsOpen(true);
+    const openWhatsNew = () => setWhatsNewOpen(true);
+    const openUpdate = (event: Event) => {
+      const detail = (event as CustomEvent<UpdateCheckResult>).detail;
+      if (detail?.updateAvailable) setAvailableUpdate(detail);
+    };
     window.addEventListener("open-playlist", open);
-    return () => window.removeEventListener("open-playlist", open);
+    window.addEventListener("open-sleep-timer", openSleep);
+    window.addEventListener("open-sync-dialog", openSync);
+    window.addEventListener("open-shortcuts-dialog", openShortcuts);
+    window.addEventListener("open-whats-new", openWhatsNew);
+    window.addEventListener("open-update-dialog", openUpdate);
+    return () => {
+      window.removeEventListener("open-playlist", open);
+      window.removeEventListener("open-sleep-timer", openSleep);
+      window.removeEventListener("open-sync-dialog", openSync);
+      window.removeEventListener("open-shortcuts-dialog", openShortcuts);
+      window.removeEventListener("open-whats-new", openWhatsNew);
+      window.removeEventListener("open-update-dialog", openUpdate);
+    };
   }, []);
+
+  useEffect(() => {
+    // Silent background update check against GitHub Releases 3.5s after launch
+    const timer = setTimeout(() => {
+      void invoke<UpdateCheckResult>("check_app_update")
+        .then((res) => {
+          if (res.updateAvailable && !isUpdateVersionSkipped(res.latestVersion)) {
+            setAvailableUpdate(res);
+          }
+        })
+        .catch(() => {});
+    }, 3500);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    const win = window as Window & { __selaHandleBack?: () => boolean };
+    win.__selaHandleBack = () => {
+      if (availableUpdate) { setAvailableUpdate(null); return true; }
+      if (whatsNewOpen) { setWhatsNewOpen(false); return true; }
+      if (shortcutsOpen) { setShortcutsOpen(false); return true; }
+      if (syncOpen) { setSyncOpen(false); return true; }
+      if (sleepOpen) { setSleepOpen(false); return true; }
+      if (importOpen) { setImportOpen(false); return true; }
+      if (eqOpen) { setEqOpen(false); return true; }
+      if (settingsOpen) { setSettingsOpen(false); return true; }
+      if (document.querySelector("dialog[open]")) {
+        const openDialog = document.querySelector<HTMLDialogElement>("dialog[open]");
+        openDialog?.close();
+        return true;
+      }
+      if (document.body.classList.contains("now-playing-open")) {
+        window.dispatchEvent(new Event("toggle-now-playing"));
+        return true;
+      }
+      if (queueOpen) {
+        setQueueOpen(false);
+        return true;
+      }
+      if (page === "library" && selected !== null) {
+        setSelected(null);
+        return true;
+      }
+      if (page !== "home") {
+        setPage("home");
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      delete win.__selaHandleBack;
+    };
+  }, [availableUpdate, whatsNewOpen, shortcutsOpen, syncOpen, sleepOpen, importOpen, eqOpen, settingsOpen, queueOpen, page, selected]);
 
   function openPlaylist(id: number) {
     setSelected(id);
@@ -205,8 +318,8 @@ function App() {
     <>
       <div className={compact ? "shell sidebar-compact" : "shell"}>
         <aside>
-          <div className="brand-row">
-            <div className="brand-mark">
+          <div className="brand-row" data-tauri-drag-region>
+            <div className="brand-mark" data-tauri-drag-region>
               <SelaIcon size={28} className="brand-sela-icon" />
               <h1>
                 Sela<span>By PGM Community</span>
@@ -271,35 +384,74 @@ function App() {
             ))}
           </nav>
 
-          {items.length > 0 && (
-            <nav className="sidebar-playlists" aria-label={tr("Playlist saya")}>
-              <p className="nav-section-label">{tr("Playlist saya")}</p>
-              <div className="sidebar-playlists-list">
-                {items.map((p) => (
-                  <button
-                    key={p.id}
-                    title={p.name}
-                    onClick={() => openPlaylist(p.id)}
-                    aria-current={
-                      page === "library" && selected === p.id
-                        ? "page"
-                        : undefined
-                    }
-                  >
-                    <span className="sidebar-playlist-dot" aria-hidden="true">
+          <nav className="sidebar-playlists" aria-label={tr("Playlist saya")}>
+            <p className="nav-section-label">{tr("Playlist saya")}</p>
+            <div className="sidebar-playlists-list">
+              <button
+                title={tr("Lagu yang Disukai")}
+                onClick={() => {
+                  setSelected(null);
+                  setPage("liked");
+                }}
+                aria-current={page === "liked" ? "page" : undefined}
+              >
+                <span className="sidebar-playlist-dot sidebar-pin-liked" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                    <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35Z" />
+                  </svg>
+                </span>
+                <span className="sidebar-playlist-name">{tr("Lagu yang Disukai")}</span>
+              </button>
+              <button
+                title={tr("Unduhan Offline")}
+                onClick={() => {
+                  setSelected(null);
+                  setPage("offline");
+                }}
+                aria-current={page === "offline" ? "page" : undefined}
+              >
+                <span className="sidebar-playlist-dot sidebar-pin-offline" aria-hidden="true">
+                  <svg viewBox="0 0 24 24">
+                    <path d="M12 4v11" />
+                    <path d="m7.5 10.5 4.5 4.5 4.5-4.5" />
+                    <path d="M5 19h14" />
+                  </svg>
+                </span>
+                <span className="sidebar-playlist-name">{tr("Unduhan Offline")}</span>
+              </button>
+              {items.map((p) => (
+                <button
+                  key={p.id}
+                  title={p.name}
+                  onClick={() => openPlaylist(p.id)}
+                  aria-current={
+                    page === "library" && selected === p.id
+                      ? "page"
+                      : undefined
+                  }
+                >
+                  <span className="sidebar-playlist-dot" aria-hidden="true">
+                    {p.cover_video_id ? (
+                      <img
+                        className="sidebar-playlist-thumb"
+                        src={`https://i.ytimg.com/vi/${p.cover_video_id}/mqdefault.jpg`}
+                        alt=""
+                        loading="lazy"
+                      />
+                    ) : (
                       <svg viewBox="0 0 24 24">
                         <path d="M4 7h10M4 12h7M4 17h7" />
                         <path d="M15.5 16.5V9.2l4.5-1v6.8" />
                         <circle cx="14" cy="16.8" r="1.7" fill="currentColor" stroke="none" />
                         <circle cx="18.5" cy="15.4" r="1.7" fill="currentColor" stroke="none" />
                       </svg>
-                    </span>
-                    <span className="sidebar-playlist-name">{p.name}</span>
-                  </button>
-                ))}
-              </div>
-            </nav>
-          )}
+                    )}
+                  </span>
+                  <span className="sidebar-playlist-name">{p.name}</span>
+                </button>
+              ))}
+            </div>
+          </nav>
 
           <p className="privacy">
             {tr("Tersimpan di perangkat ini.")}
@@ -337,6 +489,8 @@ function App() {
             <History />
           </div>
           {page === "community" && <CommunityPlaylists />}
+          {page === "liked" && <LikedSongs />}
+          {page === "offline" && <OfflineTracks />}
 
           <div hidden={page !== "library"}>
             {error && <p role="alert">{error}</p>}
@@ -406,6 +560,38 @@ function App() {
                       </svg>
                       {tr("Impor Spotify / YT Music")}
                     </button>
+                    <button
+                      type="button"
+                      className="import-external-trigger"
+                      onClick={() => {
+                        void invoke<string | null>("open_local")
+                          .then((opened) => {
+                            if (opened) {
+                              showToast(
+                                tr("Memutar file lokal: {name}", {
+                                  name: opened,
+                                }),
+                              );
+                            }
+                          })
+                          .catch((e) => setError(errorText(e)));
+                      }}
+                    >
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7Z" />
+                      </svg>
+                      {tr("Putar file lokal")}
+                    </button>
                   </div>
                 </div>
                 {importNotice && (
@@ -413,6 +599,31 @@ function App() {
                     {importNotice}
                   </p>
                 )}
+
+                <div className="special-shortcuts">
+                  <button
+                    type="button"
+                    className="special-shortcut-card special-shortcut-liked"
+                    onClick={() => setPage("liked")}
+                  >
+                    <span className="special-shortcut-icon" aria-hidden="true">♥</span>
+                    <span>
+                      <strong>{tr("Lagu yang Disukai")}</strong>
+                      <small>{tr("Koleksi otomatis dari lagu favoritmu")}</small>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="special-shortcut-card special-shortcut-offline"
+                    onClick={() => setPage("offline")}
+                  >
+                    <span className="special-shortcut-icon" aria-hidden="true">↓</span>
+                    <span>
+                      <strong>{tr("Unduhan Offline")}</strong>
+                      <small>{tr("Putar audio tersimpan tanpa internet")}</small>
+                    </span>
+                  </button>
+                </div>
 
                 {!items.length && (
                   <p>
@@ -433,14 +644,26 @@ function App() {
                         })}
                       >
                         <span className="cover" aria-hidden="true">
-                          <svg viewBox="0 0 80 80">
-                            <path d="M32 54V24l28-6v30M32 30l28-6" />
-                            <ellipse cx="24" cy="55" rx="8" ry="6" />
-                            <ellipse cx="52" cy="49" rx="8" ry="6" />
-                          </svg>
+                          {p.cover_video_id ? (
+                            <img
+                              src={`https://i.ytimg.com/vi/${p.cover_video_id}/hqdefault.jpg`}
+                              alt=""
+                              loading="lazy"
+                            />
+                          ) : (
+                            <svg viewBox="0 0 80 80">
+                              <path d="M32 54V24l28-6v30M32 30l28-6" />
+                              <ellipse cx="24" cy="55" rx="8" ry="6" />
+                              <ellipse cx="52" cy="49" rx="8" ry="6" />
+                            </svg>
+                          )}
                         </span>
                         <h3>{p.name}</h3>
-                        <span>{tr("Buka playlist")}</span>
+                        <span>
+                          {p.track_count
+                            ? tr("{count} lagu", { count: p.track_count })
+                            : tr("Buka playlist")}
+                        </span>
                       </button>
                       <div className="playlist-card-actions">
                         <RenamePlaylist
@@ -475,12 +698,29 @@ function App() {
         queueOpen={queueOpen}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenEqualizer={isDesktop ? () => setEqOpen(true) : undefined}
+        onOpenSleepTimer={() => setSleepOpen(true)}
         onToggleMiniPlayer={
           isDesktop ? () => void toggleMiniPlayer(true) : undefined
         }
       />
       {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
       {eqOpen && <EqualizerDialog onClose={() => setEqOpen(false)} />}
+      <SleepTimerDialog open={sleepOpen} onClose={() => setSleepOpen(false)} />
+      <SyncDialog open={syncOpen} onClose={() => setSyncOpen(false)} />
+      <ShortcutsDialog
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+      />
+      <WhatsNewDialog
+        open={whatsNewOpen}
+        onClose={() => setWhatsNewOpen(false)}
+      />
+      <UpdateDialog
+        update={availableUpdate}
+        isDesktop={isDesktop}
+        onClose={() => setAvailableUpdate(null)}
+      />
+      <ToastHost />
       {importOpen && (
         <ImportPlaylistDialog
           onClose={() => setImportOpen(false)}

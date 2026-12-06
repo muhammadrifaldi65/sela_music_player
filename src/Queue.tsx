@@ -2,12 +2,15 @@ import { useTranslation, t as tr, errorText } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { playTrack, playback, type Entry } from "./playback";
+import { showToast } from "./toast";
 export function Queue() {
   const { t: tr, locale } = useTranslation();
   const [entries, setEntries] = useState<Entry[]>([]),
     [error, setError] = useState("");
   const [state, setState] = useState(playback.state);
   const [changing, setChanging] = useState(false);
+  const [savingOpen, setSavingOpen] = useState(false);
+  const [saveName, setSaveName] = useState("");
   const refreshRequest = useRef(0);
   useEffect(() => {
     const update = () => setState(playback.state);
@@ -49,23 +52,102 @@ export function Queue() {
     <section className="queue-panel" aria-label={tr("Antrean")}>
       <div className="queue-panel-header">
         <h2>{tr("Antrean")}</h2>
-        <button
-          type="button"
-          className="queue-shuffle-btn"
-          disabled={entries.length < 2}
-          onClick={async () => {
+        <div className="queue-header-actions">
+          <button
+            type="button"
+            className="queue-shuffle-btn"
+            disabled={entries.length < 2}
+            onClick={async () => {
+              try {
+                await invoke("shuffle_queue");
+                window.dispatchEvent(new Event("queue-changed"));
+                showToast(tr("Antrean diacak."));
+                setError("");
+              } catch (e) {
+                setError(errorText(e));
+              }
+            }}
+          >
+            {tr("Acak")}
+          </button>
+          <button
+            type="button"
+            className="queue-shuffle-btn"
+            disabled={entries.length === 0}
+            onClick={() => {
+              setSaveName(tr("Antrean Sela"));
+              setSavingOpen((v) => !v);
+            }}
+          >
+            {tr("Simpan playlist")}
+          </button>
+          <button
+            type="button"
+            className="queue-shuffle-btn queue-clear-btn"
+            disabled={entries.length < 2}
+            onClick={async () => {
+              try {
+                const removed = await invoke<number>("clear_upcoming_queue");
+                window.dispatchEvent(new Event("queue-changed"));
+                if (removed > 0) {
+                  showToast(
+                    tr("{count} lagu berikutnya dihapus dari antrean.", {
+                      count: removed,
+                    }),
+                  );
+                }
+                setError("");
+              } catch (e) {
+                setError(errorText(e));
+              }
+            }}
+          >
+            {tr("Bersihkan")}
+          </button>
+        </div>
+      </div>
+      {savingOpen && (
+        <form
+          className="queue-save-inline"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            const clean = saveName.trim();
+            if (!clean) return;
             try {
-              await invoke("shuffle_queue");
-              window.dispatchEvent(new Event("queue-changed"));
+              await invoke<number>("save_queue_as_playlist", { name: clean });
+              window.dispatchEvent(new Event("library-changed"));
+              showToast(
+                tr("Antrean disimpan ke playlist “{name}”.", { name: clean }),
+              );
+              setSavingOpen(false);
               setError("");
             } catch (e) {
               setError(errorText(e));
             }
           }}
         >
-          {tr("Acak antrean")}
-        </button>
-      </div>
+          <input
+            type="text"
+            value={saveName}
+            maxLength={120}
+            required
+            autoFocus
+            placeholder={tr("Nama playlist baru")}
+            aria-label={tr("Nama playlist baru")}
+            onChange={(e) => setSaveName(e.target.value)}
+          />
+          <button type="submit" className="primary-button">
+            {tr("Simpan")}
+          </button>
+          <button
+            type="button"
+            className="secondary-action-btn"
+            onClick={() => setSavingOpen(false)}
+          >
+            {tr("Batal")}
+          </button>
+        </form>
+      )}
       <label className="queue-autoplay">
         {tr("Putar otomatis")}
         <input type="checkbox" role="switch" checked={state?.autoplay ?? false} disabled={!state || changing}

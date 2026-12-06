@@ -116,6 +116,19 @@ fn save(db: &mut Connection, genres: Vec<String>) -> Result<Vec<String>, String>
     Ok(genres)
 }
 
+/// Label and search query for a stored genre id.
+pub(crate) fn genre_query(id: &str) -> Option<(&'static str, &'static str)> {
+    GENRES
+        .iter()
+        .find(|genre| genre.id == id)
+        .map(|genre| (genre.label, genre.query))
+}
+
+/// Selected genres, or an empty list before onboarding / when storage is unreadable.
+pub(crate) fn selected(db: &Connection) -> Vec<String> {
+    read(db).ok().flatten().unwrap_or_default()
+}
+
 #[tauri::command]
 pub fn music_genres() -> &'static [Genre] {
     &GENRES

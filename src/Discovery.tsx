@@ -6,6 +6,8 @@ import { PlaylistPicker } from "./PlaylistPicker";
 import { useGenreDiscovery } from "./GenreDiscovery";
 import { CommunityPlaylists } from "./CommunityPlaylists";
 import { Replay } from "./Replay";
+import { useOfflineIds } from "./offlineStore";
+import { showToast } from "./toast";
 type HomeShelf = { id: string; title: string; items: Track[]; error?: string };
 const categories = [
   {
@@ -58,7 +60,27 @@ export function Home() {
               setGeneration((value) => value + 1);
             }}
           >
-            {busy ? tr("Memuat…") : tr("Segarkan Home")}
+            {busy ? (
+              tr("Memuat…")
+            ) : (
+              <>
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                  <path d="M21 3v6h-6" />
+                </svg>
+                <span>{tr("Segarkan Home")}</span>
+              </>
+            )}
           </button>
         }
       />
@@ -73,14 +95,18 @@ function HomeContent({
   refreshControl: ReactNode;
 }) {
   const { t: tr, locale } = useTranslation();
+  const offlineIds = useOfflineIds();
   const recommendations = useGenreDiscovery();
   const [libraryLoading, setLibraryLoading] = useState(true);
   const [communityLoading, setCommunityLoading] = useState(true);
   const [feed, setFeed] = useState<HomeShelf[]>([]),
-    [recent, setRecent] = useState<Track[]>([]),
-    [lists, setLists] = useState<{ id: number; name: string }[]>([]),
+    [historyRows, setHistoryRows] = useState<Listen[]>([]),
+    [lists, setLists] = useState<
+      { id: number; name: string; cover_video_id?: string | null; track_count?: number }[]
+    >([]),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
+    [resetting, setResetting] = useState(false),
     [filter, setFilter] = useState("Semua"),
     [destination, setDestination] = useState<Track | null>(null),
     [notice, setNotice] = useState("");
@@ -89,11 +115,15 @@ function HomeContent({
   useEffect(() => {
     onLoadingChange(busy);
   }, [busy, onLoadingChange]);
-  async function load() {
+  async function load(regionOverride?: string) {
     setLoading(true);
     setError("");
     try {
-      setFeed(await invoke<HomeShelf[]>("music_home"));
+      setFeed(
+        await invoke<HomeShelf[]>("music_home", {
+          region: regionOverride ?? null,
+        }),
+      );
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -106,7 +136,9 @@ function HomeContent({
     const update = () => {
       void Promise.allSettled([
         invoke<Listen[]>("listening_history"),
-        invoke<{ id: number; name: string }[]>("playlists"),
+        invoke<
+          { id: number; name: string; cover_video_id?: string | null; track_count?: number }[]
+        >("playlists"),
       ])
         .then(([history, playlists]) => {
           if (!active) return;
@@ -114,21 +146,7 @@ function HomeContent({
             result.status === "rejected" ? [errorText(result.reason)] : [],
           );
           if (failures.length) setError(failures.join(" "));
-          const seen = new Set<string>();
-          setRecent(
-            (history.status === "fulfilled" ? history.value : [])
-              .filter((r) => {
-                if (seen.has(r.video_id)) return false;
-                seen.add(r.video_id);
-                return true;
-              })
-              .slice(0, 10)
-              .map((r) => ({
-                id: r.video_id,
-                title: r.title,
-                channel: r.artist,
-              })),
-          );
+          if (history.status === "fulfilled") setHistoryRows(history.value);
           if (playlists.status === "fulfilled") setLists(playlists.value);
         })
         .catch((e) => {
@@ -147,6 +165,28 @@ function HomeContent({
       window.removeEventListener("library-changed", update);
     };
   }, []);
+  const resetAt = recommendations.profile?.activityResetAt ?? 0;
+  const seenRecent = new Set<string>();
+  const recent: Track[] = historyRows
+    .filter((r) => {
+      if (r.played_at < resetAt || seenRecent.has(r.video_id)) return false;
+      seenRecent.add(r.video_id);
+      return true;
+    })
+    .slice(0, 10)
+    .map((r) => ({
+      id: r.video_id,
+      title: r.title,
+      channel: r.artist,
+    }));
+  const currentRegion = recommendations.profile?.region ?? "ID";
+  const currentRegionInfo = recommendations.profile?.regions.find(
+    (r) => r.code === currentRegion,
+  );
+  const regionLabel =
+    locale === "en"
+      ? (currentRegionInfo?.label_en ?? "Indonesia")
+      : (currentRegionInfo?.label ?? recommendations.profile?.regionLabel ?? "Indonesia");
   const replay: HomeShelf = {
     id: "recent",
     title: "Putar lagi",
@@ -194,9 +234,56 @@ function HomeContent({
               )}
             </p>
           </div>
-          <div className="home-chips">
+          <div className="home-action-bar">
+            <label className="home-region-picker">
+              <span className="home-region-label">{tr("Negara server")}</span>
+              <select
+                aria-label={tr("Negara server")}
+                value={currentRegion}
+                disabled={busy || resetting}
+                onChange={(event) => {
+                  const code = event.target.value;
+                  setNotice("");
+                  void recommendations
+                    .changeRegion(code)
+                    .then(() => load(code))
+                    .catch((e) => setError(errorText(e)));
+                }}
+              >
+                {(recommendations.profile?.regions ?? [
+                  { code: "ID", label: "Indonesia", label_en: "Indonesia" },
+                ]).map((r) => (
+                  <option key={r.code} value={r.code}>
+                    {locale === "en" ? r.label_en : r.label}
+                  </option>
+                ))}
+              </select>
+            </label>
             <button className="taste-button" onClick={recommendations.edit}>
               {tr("Selera musik")}
+            </button>
+            <button
+              type="button"
+              className="home-reset-btn"
+              disabled={busy || resetting}
+              onClick={() => {
+                setResetting(true);
+                setNotice("");
+                setError("");
+                setFilter("Semua");
+                void recommendations
+                  .resetHome()
+                  .then(() => load("ID"))
+                  .then(() =>
+                    setNotice(
+                      tr("Home & aktivitas berhasil direset ke default."),
+                    ),
+                  )
+                  .catch((e) => setError(errorText(e)))
+                  .finally(() => setResetting(false));
+              }}
+            >
+              {tr("Reset Home")}
             </button>
             {refreshControl}
           </div>
@@ -245,17 +332,30 @@ function HomeContent({
               <h3 id={`heading-${shelf.id}`}>{tr(shelf.title)}</h3>
               <p>
                 {shelf.id === "for-you"
-                  ? tr(
-                      "Penemuan berbasis pencarian genre di YouTube: {genres}. Bukan klasifikasi genre terverifikasi.",
-                      { genres: recommendations.labels },
-                    )
-                  : tr(
-                      categories.find((category) => category.id === shelf.id)
-                        ?.description ??
-                        (shelf.id === "recent"
-                          ? tr("Dari riwayat dengarmu")
-                          : tr("Pilihan dari YouTube Music")),
-                    )}
+                  ? recommendations.profile?.personalized
+                    ? tr(
+                        "Adaptif dari aktivitasmu · Dominan {core} + sentuhan {explore} · Server {region}",
+                        {
+                          core: recommendations.coreLabel || tr("Musik"),
+                          explore: recommendations.exploreLabel || tr("Eksplorasi"),
+                          region: regionLabel,
+                        },
+                      )
+                    : tr(
+                        "Mode default server {region} · Putar atau sukai lagu agar Home membaca seleramu.",
+                        { region: regionLabel },
+                      )
+                  : shelf.id === "trending"
+                    ? tr("Yang sedang ramai di {region}", {
+                        region: regionLabel,
+                      })
+                    : tr(
+                        categories.find((category) => category.id === shelf.id)
+                          ?.description ??
+                          (shelf.id === "recent"
+                            ? tr("Dari riwayat dengarmu")
+                            : tr("Pilihan dari YouTube Music")),
+                      )}
               </p>
             </div>
             {shelf.items.length > 0 &&
@@ -289,8 +389,24 @@ function HomeContent({
           </div>
           {shelf.id === "for-you" && (
             <>
+              {recommendations.profile?.personalized &&
+                (recommendations.profile.topVibes.length > 0 ||
+                  recommendations.profile.likedCount > 0) && (
+                  <div className="fyp-insight-bar" aria-label={tr("Profil aktivitas")}>
+                    {recommendations.profile.topVibes.map((v) => (
+                      <span key={v.id} className="fyp-vibe-pill">
+                        {v.label} · {v.share}%
+                      </span>
+                    ))}
+                    {recommendations.profile.likedCount > 0 && (
+                      <span className="fyp-vibe-pill fyp-liked-pill">
+                        ♥ {tr("{count} disukai", { count: recommendations.profile.likedCount })}
+                      </span>
+                    )}
+                  </div>
+                )}
               {recommendations.loading && (
-                <p role="status">{tr("Mencari musik sesuai genre pilihan…")}</p>
+                <p role="status">{tr("Menyesuaikan rekomendasi dengan aktivitasmu…")}</p>
               )}
               {recommendations.errors.length > 0 && (
                 <div role="alert">
@@ -371,11 +487,75 @@ function HomeContent({
                       </span>
                     </button>
                     <div className="home-track-copy">
-                      <strong title={t.title}>{t.title}</strong>
+                      <strong title={t.title}>
+                        {t.title}
+                        {offlineIds.has(t.id) && (
+                          <span className="offline-dot-badge" title={tr("Tersedia offline")}>
+                            ↓
+                          </span>
+                        )}
+                      </strong>
                       <p title={t.channel ?? undefined}>{t.channel}</p>
                     </div>
-                    <details
-                      className="track-menu"
+                    <div className="home-track-actions">
+                      <button
+                        type="button"
+                        className="card-like-btn"
+                        aria-pressed={
+                          recommendations.profile?.feedback[t.id] === 1
+                        }
+                        aria-label={
+                          recommendations.profile?.feedback[t.id] === 1
+                            ? tr("Hapus suka")
+                            : tr("Sukai lagu ini")
+                        }
+                        title={
+                          recommendations.profile?.feedback[t.id] === 1
+                            ? tr("Hapus suka")
+                            : tr("Sukai lagu ini")
+                        }
+                        onClick={async () => {
+                          const nextSignal =
+                            recommendations.profile?.feedback[t.id] === 1
+                              ? 0
+                              : 1;
+                          try {
+                            await recommendations.sendFeedback(t, nextSignal);
+                            setNotice(
+                              nextSignal === 1
+                                ? tr(
+                                    "Disukai! FYP akan lebih sering merekomendasikan vibe seperti “{title}”.",
+                                    { title: t.title },
+                                  )
+                                : tr("Suka dihapus untuk “{title}”.", {
+                                    title: t.title,
+                                  }),
+                            );
+                          } catch (e) {
+                            setError(errorText(e));
+                          }
+                        }}
+                      >
+                        <svg
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill={
+                            recommendations.profile?.feedback[t.id] === 1
+                              ? "currentColor"
+                              : "none"
+                          }
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+                        </svg>
+                      </button>
+                      <details
+                        className="track-menu"
                       onKeyDown={(event) => {
                         if (event.key === "Escape") {
                           event.currentTarget.open = false;
@@ -399,6 +579,94 @@ function HomeContent({
                         </svg>
                       </summary>
                       <div className="track-menu-actions">
+                        <button
+                          aria-pressed={
+                            recommendations.profile?.feedback[t.id] === 1
+                          }
+                          onClick={async (event) => {
+                            const menu = event.currentTarget.closest("details");
+                            if (menu) {
+                              menu.open = false;
+                              menu.querySelector("summary")?.focus();
+                            }
+                            const nextSignal =
+                              recommendations.profile?.feedback[t.id] === 1
+                                ? 0
+                                : 1;
+                            try {
+                              await recommendations.sendFeedback(t, nextSignal);
+                              setNotice(
+                                nextSignal === 1
+                                  ? tr(
+                                      "Disukai! FYP akan lebih sering merekomendasikan vibe seperti “{title}”.",
+                                      { title: t.title },
+                                    )
+                                  : tr("Suka dihapus untuk “{title}”.", {
+                                      title: t.title,
+                                    }),
+                              );
+                            } catch (e) {
+                              setError(errorText(e));
+                            }
+                          }}
+                        >
+                          {recommendations.profile?.feedback[t.id] === 1
+                            ? tr("Hapus suka")
+                            : tr("Sukai vibe seperti ini")}
+                        </button>
+                        <button
+                          onClick={async (event) => {
+                            const menu = event.currentTarget.closest("details");
+                            if (menu) {
+                              menu.open = false;
+                              menu.querySelector("summary")?.focus();
+                            }
+                            try {
+                              await recommendations.sendFeedback(t, -1);
+                              setNotice(
+                                tr(
+                                  "Dikurangi: rekomendasi mirip “{title}” akan dikurangi.",
+                                  { title: t.title },
+                                ),
+                              );
+                            } catch (e) {
+                              setError(errorText(e));
+                            }
+                          }}
+                        >
+                          {tr("Kurangi lagu seperti ini")}
+                        </button>
+                        <button
+                          onClick={async (event) => {
+                            const menu = event.currentTarget.closest("details");
+                            if (menu) {
+                              menu.open = false;
+                              menu.querySelector("summary")?.focus();
+                            }
+                            try {
+                              setNotice(
+                                tr("Menyimpan {title} ke offline…", {
+                                  title: t.title,
+                                }),
+                              );
+                              await invoke("save_offline_track", {
+                                track: { ...t, channel: t.channel ?? null },
+                              });
+                              window.dispatchEvent(new Event("offline-changed"));
+                              showToast(
+                                tr("Tersimpan offline: {title}", {
+                                  title: t.title,
+                                }),
+                              );
+                              setNotice("");
+                            } catch (e) {
+                              setNotice("");
+                              setError(errorText(e));
+                            }
+                          }}
+                        >
+                          {tr("Simpan offline")}
+                        </button>
                         <button
                           onClick={async (event) => {
                             const menu = event.currentTarget.closest("details");
@@ -484,6 +752,7 @@ function HomeContent({
                         </button>
                       </div>
                     </details>
+                    </div>
                   </article>
                 ))}
               </div>
@@ -509,7 +778,17 @@ function HomeContent({
                   )
                 }
               >
-                <span>{p.name.slice(0, 1)}</span>
+                <span className="collection-cover" aria-hidden="true">
+                  {p.cover_video_id ? (
+                    <img
+                      src={`https://i.ytimg.com/vi/${p.cover_video_id}/hqdefault.jpg`}
+                      alt=""
+                      loading="lazy"
+                    />
+                  ) : (
+                    p.name.slice(0, 1)
+                  )}
+                </span>
                 <strong>{p.name}</strong>
               </button>
             ))}
@@ -541,6 +820,7 @@ type Listen = {
 };
 export function History() {
   const { t: tr, locale } = useTranslation();
+  const offlineIds = useOfflineIds();
   const [tab, setTab] = useState<"history" | "replay">("history");
   const [rows, setRows] = useState<Listen[]>([]),
     [error, setError] = useState("");

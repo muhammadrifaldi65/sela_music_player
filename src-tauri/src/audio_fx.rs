@@ -3,6 +3,10 @@ use serde::{Deserialize, Serialize};
 
 pub const BAND_FREQS: [u32; 6] = [60, 230, 910, 3600, 7500, 14000];
 
+fn default_audio_quality() -> String {
+    "highest".into()
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AudioEffects {
@@ -11,6 +15,12 @@ pub struct AudioEffects {
     pub bands: [f64; 6],
     pub normalize: bool,
     pub speed: f64,
+    #[serde(default)]
+    pub crossfade_secs: u8,
+    #[serde(default = "default_audio_quality")]
+    pub audio_quality: String,
+    #[serde(default)]
+    pub direct_audio: bool,
 }
 
 impl Default for AudioEffects {
@@ -21,6 +31,9 @@ impl Default for AudioEffects {
             bands: [0.0; 6],
             normalize: false,
             speed: 1.0,
+            crossfade_secs: 0,
+            audio_quality: default_audio_quality(),
+            direct_audio: false,
         }
     }
 }
@@ -48,6 +61,12 @@ pub fn validate(fx: &AudioEffects) -> Result<(), String> {
         if !gain.is_finite() || !(-12.0..=12.0).contains(&gain) {
             return Err("Gain equalizer harus antara -12 dB dan +12 dB.".into());
         }
+    }
+    if fx.crossfade_secs > 10 {
+        return Err("Durasi crossfade harus antara 0 dan 10 detik.".into());
+    }
+    if !matches!(fx.audio_quality.as_str(), "saver" | "standard" | "highest") {
+        return Err("Pilihan kualitas audio tidak valid.".into());
     }
     Ok(())
 }
@@ -79,6 +98,10 @@ pub fn persist(db: &Connection, fx: &AudioEffects) -> Result<(), String> {
 }
 
 pub fn build_af_string(fx: &AudioEffects) -> String {
+    // Direct / Bit-Perfect bypass disables all DSP filters for uncolored audio output.
+    if fx.direct_audio {
+        return String::new();
+    }
     let mut filters = Vec::new();
     if fx.enabled {
         for (freq, gain) in BAND_FREQS.iter().zip(fx.bands.iter()) {
@@ -119,6 +142,11 @@ mod tests {
         fx.speed = 1.25;
         fx.bands[0] = 20.0;
         assert!(validate(&fx).is_err());
+        fx.bands[0] = 5.0;
+        fx.crossfade_secs = 11;
+        assert!(validate(&fx).is_err());
+        fx.crossfade_secs = 5;
+        assert!(validate(&fx).is_ok());
     }
 
     #[test]
@@ -132,7 +160,11 @@ mod tests {
             bands: [6.0, 4.0, 1.0, 0.0, 1.0, 2.0],
             normalize: true,
             speed: 1.15,
+            crossfade_secs: 4,
+            audio_quality: "highest".into(),
+            direct_audio: true,
         };
+        assert_eq!(build_af_string(&custom), "");
         persist(&db, &custom).unwrap();
         assert_eq!(read(&db), custom);
     }

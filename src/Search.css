@@ -6,27 +6,29 @@
 
 .search-surface > h2 {
   margin: 0 0 18px;
-  font-size: clamp(28px, 3vw, 38px);
+  font-family: var(--font-headline);
+  font-size: clamp(26px, 2.8vw, 32px);
+  line-height: 1.2;
   font-weight: 700;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.5px;
 }
 
 .search-form {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   max-width: 680px;
-  padding: 6px 6px 6px 14px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
   background: var(--surface);
   color: var(--text-muted);
-  transition: border-color 150ms ease, background 150ms ease;
+  transition: border-color 120ms ease-out, background 120ms ease-out;
 }
 
 .search-form:focus-within {
   border-color: var(--accent);
-  background: var(--surface-2);
+  background: var(--surface);
 }
 
 .search-form > svg {
@@ -58,14 +60,14 @@
 }
 
 .search-form kbd {
-  padding: 3px 7px;
-  border: 1px solid var(--border);
+  padding: 3px 6px;
+  border: 0;
   border-radius: 6px;
-  background: var(--bg);
+  background: var(--surface-2);
   color: var(--text-muted);
   white-space: nowrap;
   font-size: 11px;
-  font-family: inherit;
+  font-family: var(--font-mono);
 }
 
 .search-form > button {
@@ -99,9 +101,10 @@
 
 .search-section-heading h3 {
   margin: 0;
-  font-size: 1.2rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-family: var(--font-headline);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
 }
 
 .search-section-heading > button {

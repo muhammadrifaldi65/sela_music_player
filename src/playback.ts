@@ -2,6 +2,12 @@ import { invoke } from "@tauri-apps/api/core";
 import type { RepeatMode } from "./advance";
 export type Track = { id: string; title: string; channel?: string | null };
 export type Entry = { entry_id: number; track: Track };
+export type AudioInfo = {
+  codec: string;
+  sampleRate?: number | null;
+  bitrateKbps?: number | null;
+  lossless: boolean;
+};
 export type PlaybackState = {
   position: number | null;
   duration: number | null;
@@ -16,6 +22,7 @@ export type PlaybackState = {
   autoplay?: boolean;
   mode?: "audio" | "video";
   historyRevision?: number;
+  audioInfo?: AudioInfo | null;
 };
 export const playback = {
   current: null as Entry | null,

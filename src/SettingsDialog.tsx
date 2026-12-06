@@ -6,6 +6,8 @@ import { useTranslation, errorText } from "./i18n";
 import { Discord } from "./Discord";
 import { SelaIcon } from "./SelaIcon";
 import { platform, type PlaybackState } from "./playback";
+import { setCrossfadeSecs, useCrossfadeSecs } from "./crossfade";
+import type { UpdateCheckResult } from "./UpdateDialog";
 import type { RepeatMode } from "./advance";
 type Lastfm = {
   configured: boolean;
@@ -29,6 +31,7 @@ const androidCategories = ["Umum", "Tampilan", "Pemutaran", "Tentang"];
 export function Settings({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation(),
     { settings, error: loadError, save } = useSettings();
+  const crossfadeSecs = useCrossfadeSecs();
   const actionPending = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null),
     [desktop, setDesktop] = useState(
@@ -49,7 +52,15 @@ export function Settings({ onClose }: { onClose: () => void }) {
       null,
     ),
     [apiKey, setApiKey] = useState(""),
-    [apiSecret, setApiSecret] = useState("");
+    [apiSecret, setApiSecret] = useState(""),
+    [audioQuality, setAudioQuality] = useState<"saver" | "standard" | "highest">(
+      () =>
+        (localStorage.getItem("sela.audioQuality") as
+          | "saver"
+          | "standard"
+          | "highest"
+          | null) ?? "highest",
+    );
   const visibleCategories = desktop ? categories : androidCategories;
   useEffect(() => {
     const element = dialog.current!,
@@ -99,6 +110,12 @@ export function Settings({ onClose }: { onClose: () => void }) {
               repeat: state.repeat ?? "off",
               autoplay: state.autoplay ?? true,
             });
+          if (desktop) {
+            try {
+              const fx = await invoke<{ audioQuality?: "saver" | "standard" | "highest" }>("get_audio_effects");
+              if (alive && fx.audioQuality) setAudioQuality(fx.audioQuality);
+            } catch {}
+          }
         }
         if (desktop && category === "Scrobbling") {
           const state = await invoke<Lastfm>("lastfm_state");
@@ -285,6 +302,23 @@ export function Settings({ onClose }: { onClose: () => void }) {
                     )}
                   {desktop && toggle("notifications", "Notifikasi lagu")}
                   {desktop && toggle("startup", "Jalankan saat masuk")}
+                  {row(
+                    "Sinkronisasi Desktop ↔ Android",
+                    <button
+                      type="button"
+                      className="primary-button"
+                      onClick={() => {
+                        onClose();
+                        setTimeout(
+                          () => window.dispatchEvent(new Event("open-sync-dialog")),
+                          60,
+                        );
+                      }}
+                    >
+                      {t("Buka Sinkronisasi Wi-Fi")}
+                    </button>,
+                    "Pindahkan playlist, lagu disukai, dan selera musik lewat Wi-Fi lokal atau QR tanpa akun cloud.",
+                  )}
                   <button
                     onClick={() =>
                       void run(async () => {
@@ -348,12 +382,12 @@ export function Settings({ onClose }: { onClose: () => void }) {
                           await save({
                             ...settings,
                             appearance: {
-                              accent: "#a8ccf0",
-                              background: "#0f1729",
-                              blur: 30,
-                              opacity: 0.84,
+                              accent: "#a8c9f5",
+                              background: "#121316",
+                              blur: 24,
+                              opacity: 0.9,
                               radius: 12,
-                              glow: 16,
+                              glow: 8,
                               textSize: 16,
                               animations: true,
                             },
@@ -364,7 +398,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
                     >
                       {t("Reset tema")}
                     </button>,
-                    "Kembalikan warna, blur, dan gaya tampilan ke bawaan Apple Music.",
+                    "Kembalikan warna, blur, dan gaya tampilan ke bawaan Sela.",
                   )}
                 </>
               )}
@@ -419,6 +453,92 @@ export function Settings({ onClose }: { onClose: () => void }) {
                             ),
                           )}
                         </select>,
+                      )}
+                      {row(
+                        "Kualitas audio",
+                        <select
+                          aria-label={t("Kualitas audio")}
+                          value={audioQuality}
+                          onChange={(event) => {
+                            const next = event.target.value as
+                              | "saver"
+                              | "standard"
+                              | "highest";
+                            setAudioQuality(next);
+                            localStorage.setItem("sela.audioQuality", next);
+                            void run(async () => {
+                              if (desktop) {
+                                const fx = await invoke<{
+                                  enabled: boolean;
+                                  preset: string;
+                                  bands: [number, number, number, number, number, number];
+                                  normalize: boolean;
+                                  speed: number;
+                                  crossfadeSecs?: number;
+                                  directAudio?: boolean;
+                                }>("get_audio_effects");
+                                await invoke("set_audio_effects", {
+                                  effects: { ...fx, audioQuality: next },
+                                });
+                              } else {
+                                await invoke("set_mobile_audio_quality", {
+                                  quality: next,
+                                });
+                              }
+                              setNotice(
+                                t("Kualitas audio diperbarui untuk lagu berikutnya."),
+                              );
+                            });
+                          }}
+                        >
+                          <option value="highest">
+                            {t("Tertinggi (Opus / Hi-Res)")}
+                          </option>
+                          <option value="standard">
+                            {t("Standar (≤160 kbps)")}
+                          </option>
+                          <option value="saver">
+                            {t("Hemat Data (≤96 kbps)")}
+                          </option>
+                        </select>,
+                        "Streaming YouTube memakai bitrate & codec terbaik (Opus). Putar file lokal FLAC/WAV untuk audio Lossless asli.",
+                      )}
+                      {row(
+                        "Crossfade antar lagu",
+                        <span className="settings-range">
+                          <input
+                            aria-label={t("Crossfade antar lagu")}
+                            type="range"
+                            min={0}
+                            max={10}
+                            step={1}
+                            value={crossfadeSecs}
+                            style={{ "--range-progress": `${(crossfadeSecs / 10) * 100}%` } as CSSProperties}
+                            onChange={(event) => {
+                              const next = Number(event.target.value);
+                              setCrossfadeSecs(next);
+                              if (desktop) {
+                                void invoke<{
+                                  enabled: boolean;
+                                  preset: string;
+                                  bands: [number, number, number, number, number, number];
+                                  normalize: boolean;
+                                  speed: number;
+                                }>("get_audio_effects")
+                                  .then((fx) =>
+                                    invoke("set_audio_effects", {
+                                      effects: { ...fx, crossfadeSecs: next },
+                                    }),
+                                  )
+                                  .catch(() => {});
+                              }
+                            }}
+                          />
+                          <output>
+                            {crossfadeSecs === 0 ? t("Mati") : `${crossfadeSecs}s`}
+                          </output>
+                        </span>,
+                        "Transisi volume mulus (fade-out dan fade-in) saat berpindah ke lagu berikutnya.",
                       )}
                     </>
                   ) : (
@@ -766,6 +886,68 @@ export function Settings({ onClose }: { onClose: () => void }) {
                   <p>
                     {t("Versi")}: {version || t("Memuat…")}
                   </p>
+                  <div className="about-update-bar">
+                    <button
+                      type="button"
+                      className="secondary-action-btn"
+                      onClick={() =>
+                        void run(async () => {
+                          const res =
+                            await invoke<UpdateCheckResult>("check_app_update");
+                          if (res.updateAvailable) {
+                            onClose();
+                            setTimeout(
+                              () =>
+                                window.dispatchEvent(
+                                  new CustomEvent("open-update-dialog", {
+                                    detail: res,
+                                  }),
+                                ),
+                              60,
+                            );
+                          } else {
+                            setNotice(
+                              t("Sela sudah menggunakan versi terbaru."),
+                            );
+                          }
+                        })
+                      }
+                    >
+                      {t("Cek pembaruan")}
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary-action-btn"
+                      onClick={() => {
+                        onClose();
+                        setTimeout(
+                          () =>
+                            window.dispatchEvent(new Event("open-whats-new")),
+                          60,
+                        );
+                      }}
+                    >
+                      {t("Yang baru di v0.2.0")}
+                    </button>
+                    {desktop && (
+                      <button
+                        type="button"
+                        className="secondary-action-btn"
+                        onClick={() => {
+                          onClose();
+                          setTimeout(
+                            () =>
+                              window.dispatchEvent(
+                                new Event("open-shortcuts-dialog"),
+                              ),
+                            60,
+                          );
+                        }}
+                      >
+                        {t("Pintasan Keyboard (?)")}
+                      </button>
+                    )}
+                  </div>
                   <h4>{t("Lisensi aplikasi")}</h4>
                   <p>GNU General Public License v3.0</p>
                   <h4>{t("Pengakuan dependensi")}</h4>

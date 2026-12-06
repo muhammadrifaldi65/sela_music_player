@@ -204,6 +204,30 @@ pub fn replace_with_tracks(db: &mut Connection, tracks: &[Track]) -> Result<Vec<
     Ok(rows)
 }
 
+pub fn clear_upcoming(db: &mut Connection) -> Result<usize, String> {
+    let tx = db.transaction().map_err(|e| e.to_string())?;
+    let current: Option<i64> = tx
+        .query_row(
+            "SELECT current_entry FROM queue_state WHERE id=1",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    let removed = if let Some(id) = current {
+        let count = tx
+            .execute("DELETE FROM queue_entries WHERE id != ?1", [id])
+            .map_err(|e| e.to_string())?;
+        tx.execute("UPDATE queue_entries SET position=0 WHERE id=?1", [id])
+            .map_err(|e| e.to_string())?;
+        count
+    } else {
+        tx.execute("DELETE FROM queue_entries", [])
+            .map_err(|e| e.to_string())?
+    };
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(removed)
+}
+
 pub fn next_index(
     index: Option<usize>,
     count: usize,
@@ -240,6 +264,20 @@ mod tests {
         assert_eq!(next_index(Some(1), 2, "queue", false, true), Some(0));
         assert_eq!(next_index(Some(1), 2, "off", true, true), None);
         assert_eq!(next_index(None, 0, "queue", true, true), None);
+    }
+    #[test]
+    fn clear_upcoming_keeps_current_entry_only() {
+        let mut db = Connection::open_in_memory().unwrap();
+        initialize(&db).unwrap();
+        let a = append(&db, Track { id: "aaaaaaaaaaa".into(), title: "A".into(), channel: None }).unwrap();
+        let _b = append(&db, Track { id: "bbbbbbbbbbb".into(), title: "B".into(), channel: None }).unwrap();
+        let _c = append(&db, Track { id: "ccccccccccc".into(), title: "C".into(), channel: None }).unwrap();
+        db.execute("UPDATE queue_state SET current_entry=?1 WHERE id=1", [a]).unwrap();
+        let removed = clear_upcoming(&mut db).unwrap();
+        assert_eq!(removed, 2);
+        let remaining = entries(&db).unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].entry_id, a);
     }
     #[test]
     fn playlist_replacement_preserves_duplicates_and_rolls_back_invalid_sources() {

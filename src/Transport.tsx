@@ -1,8 +1,10 @@
 import { useTranslation, errorText } from "./i18n";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   playback,
+  platform,
   playTrack,
   changePlayback,
   type Entry,
@@ -11,6 +13,11 @@ import {
 import { Icon } from "./Icon";
 import { SelaIcon } from "./SelaIcon";
 import { Discord } from "./Discord";
+import { submitTrackFeedback, useTrackFeedbackMap } from "./GenreDiscovery";
+import { formatSleepCountdown, useSleepTimer } from "./sleepTimer";
+import { getSavedSession, resumeSavedSession } from "./lastSession";
+import { toggleMuteVolume } from "./shortcuts";
+import { showToast } from "./toast";
 import type { RepeatMode } from "./advance";
 import { createVolumeWriter, type VolumeWriter } from "./volume";
 
@@ -25,14 +32,17 @@ export function Transport({
   queueOpen = false,
   onOpenSettings,
   onOpenEqualizer,
+  onOpenSleepTimer,
   onToggleMiniPlayer,
 }: {
   queueOpen?: boolean;
   onOpenSettings?: () => void;
   onOpenEqualizer?: () => void;
+  onOpenSleepTimer?: () => void;
   onToggleMiniPlayer?: () => void;
 }) {
   const { t: tr } = useTranslation();
+  const sleepTimer = useSleepTimer();
   const [state, setState] = useState<PlaybackState>({
     position: null,
     duration: null,
@@ -48,7 +58,41 @@ export function Transport({
     [nativeReady, setNativeReady] = useState(false);
   const [volume, setVolume] = useState(100),
     [skipping, setSkipping] = useState(false),
-    [shuffledPulse, setShuffledPulse] = useState(false);
+    [shuffledPulse, setShuffledPulse] = useState(false),
+    [desktop, setDesktop] = useState(false),
+    [maximized, setMaximized] = useState(false);
+  const feedbackMap = useTrackFeedbackMap();
+
+  useEffect(() => {
+    let active = true;
+    let unlistenResize: (() => void) | null = null;
+    void platform
+      .then(async (value) => {
+        if (!active) return;
+        const isDesk = value !== "android";
+        setDesktop(isDesk);
+        if (isDesk) {
+          const win = getCurrentWindow();
+          const syncMax = async () => {
+            try {
+              const isMax = await win.isMaximized();
+              if (active) setMaximized(isMax);
+            } catch {}
+          };
+          await syncMax();
+          try {
+            unlistenResize = await win.onResized(() => {
+              void syncMax();
+            });
+          } catch {}
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      unlistenResize?.();
+    };
+  }, []);
   const dragging = useRef(false);
   const optionRevision = useRef(0),
     optionPending = useRef(false);
@@ -205,7 +249,12 @@ export function Transport({
   const index = entries.findIndex(
     (e) => e.entry_id === playback.current?.entry_id,
   );
-  const current = playback.selected ?? playback.current?.track;
+  const savedSession = !playback.selected && !playback.current && !state.track ? getSavedSession() : null;
+  const current = playback.selected ?? playback.current?.track ?? state.track ?? savedSession?.track;
+  const isLocalTrack = Boolean(
+    current && (current.id.startsWith("local:") || current.id.startsWith("content:")),
+  );
+  const isResumeCandidate = Boolean(savedSession && !state.track && !playback.current);
   const repeatLabels: Record<RepeatMode, string> = {
     off: tr("Ulang mati"),
     once: tr("Ulang sekali"),
@@ -223,9 +272,27 @@ export function Transport({
       className="player-bar"
       aria-label={tr("Kontrol pemutar")}
       aria-busy={playback.loading}
+      data-tauri-drag-region
+      onDoubleClick={(e) => {
+        if (!desktop) return;
+        const target = e.target as HTMLElement;
+        if (target.closest("button, input, label, .lcd-capsule, .window-controls")) return;
+        void getCurrentWindow()
+          .toggleMaximize()
+          .then(() => getCurrentWindow().isMaximized())
+          .then(setMaximized)
+          .catch(() => {});
+      }}
     >
-      {/* Left: Apple Music Desktop Transport Controls */}
-      <div className="transport-buttons">
+      {/* Left: Brand (shown in Now Playing) + Transport Controls */}
+      <div className="transport-buttons" data-tauri-drag-region>
+        <div className="player-bar-brand" data-tauri-drag-region>
+          <SelaIcon size={26} />
+          <div className="player-bar-brand-copy">
+            <strong>Sela</strong>
+            <span>By PGM Community</span>
+          </div>
+        </div>
         <button
           className="icon-button shuffle-button"
           aria-label={tr("Acak antrean")}
@@ -306,29 +373,42 @@ export function Transport({
         <button
           className="play-button"
           aria-label={
-            state.paused || state.position === null ? tr("Putar") : tr("Jeda")
+            state.paused || !state.track || state.position === null
+              ? tr("Putar")
+              : tr("Jeda")
           }
           title={tr("Putar / jeda")}
-          disabled={playback.loading || (!current && state.position === null)}
+          disabled={playback.loading || (!current && !state.track)}
           onClick={async () => {
             try {
               setError("");
-              if (
-                (state.position === null || state.ended || state.error) &&
+              if (isResumeCandidate && savedSession) {
+                await resumeSavedSession(savedSession);
+              } else if (
+                (!state.track ||
+                  state.position === null ||
+                  state.ended ||
+                  state.error) &&
                 playback.current
-              )
+              ) {
                 await playTrack(
                   playback.current.track,
                   playback.current.entry_id,
                 );
-              else await invoke("set_paused", { paused: !state.paused });
+              } else {
+                await invoke("set_paused", { paused: !state.paused });
+              }
             } catch (e) {
               setError(errorText(e));
             }
           }}
         >
           <Icon
-            name={state.paused || state.position === null ? "play" : "pause"}
+            name={
+              state.paused || !state.track || state.position === null
+                ? "play"
+                : "pause"
+            }
           />
         </button>
 
@@ -378,7 +458,7 @@ export function Transport({
           onClick={() => window.dispatchEvent(new Event("toggle-now-playing"))}
         >
           <div className="now-playing-art-wrap">
-            {current ? (
+            {current && !isLocalTrack ? (
               <img
                 src={`https://i.ytimg.com/vi/${current.id}/mqdefault.jpg`}
                 alt=""
@@ -400,7 +480,13 @@ export function Transport({
         </button>
 
         <div className="timeline">
-          <span className="timeline-elapsed">{clock(state.position)}</span>
+          <span className="timeline-elapsed">
+            {clock(
+              isResumeCandidate && savedSession && savedSession.position > 0
+                ? savedSession.position
+                : state.position,
+            )}
+          </span>
           <input
             aria-label={tr("Posisi lagu")}
             type="range"
@@ -420,10 +506,41 @@ export function Transport({
         </div>
       </div>
 
-      {/* Right: Volume, Lyrics, Up Next Queue, Discord & Settings */}
-      <div className="player-extras">
+      {/* Right: Volume, Lyrics, Up Next Queue, Discord, Settings & Window Controls */}
+      <div className="player-extras" data-tauri-drag-region>
         <div className="volume-cluster">
-          <Icon name="volume" />
+          <button
+            type="button"
+            className="volume-mute-btn"
+            aria-label={
+              volume === 0 ? tr("Aktifkan suara") : tr("Bisukan suara")
+            }
+            title={volume === 0 ? tr("Aktifkan suara (M)") : tr("Bisukan (M)")}
+            onClick={() => {
+              void toggleMuteVolume()
+                .then((next) => setVolume(next))
+                .catch((e) => setError(errorText(e)));
+            }}
+          >
+            {volume === 0 ? (
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M11 5 6 9H2v6h4l5 4V5Z" />
+                <path d="m22 9-6 6M16 9l6 6" />
+              </svg>
+            ) : (
+              <Icon name="volume" />
+            )}
+          </button>
           <input
             aria-label={tr("Volume")}
             aria-valuetext={`${volume}%`}
@@ -455,6 +572,49 @@ export function Transport({
             }}
           />
         </div>
+
+        <button
+          className="icon-button topbar-like-btn"
+          aria-label={
+            current && feedbackMap[current.id] === 1
+              ? tr("Hapus suka")
+              : tr("Sukai lagu ini")
+          }
+          title={
+            current && feedbackMap[current.id] === 1
+              ? tr("Hapus suka")
+              : tr("Sukai lagu ini")
+          }
+          aria-pressed={Boolean(current && !isLocalTrack && feedbackMap[current.id] === 1)}
+          disabled={!current || isLocalTrack}
+          onClick={() => {
+            if (!current) return;
+            const nextSignal = feedbackMap[current.id] === 1 ? 0 : 1;
+            void submitTrackFeedback(current, nextSignal)
+              .then(() =>
+                showToast(
+                  nextSignal === 1
+                    ? tr("Ditambahkan ke Lagu yang Disukai")
+                    : tr("Dihapus dari Lagu yang Disukai"),
+                ),
+              )
+              .catch((e) => setError(errorText(e)));
+          }}
+        >
+          <svg
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            fill={current && feedbackMap[current.id] === 1 ? "currentColor" : "none"}
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+          </svg>
+        </button>
 
         <button
           className="icon-button lyrics-quick-btn"
@@ -490,6 +650,42 @@ export function Transport({
         </button>
 
         <div className="topbar-utilities">
+          {onOpenSleepTimer && (
+            <button
+              className={`icon-button sleep-icon-btn ${sleepTimer.mode !== "off" ? "has-timer" : ""}`}
+              aria-label={tr("Timer Tidur")}
+              title={
+                sleepTimer.mode === "countdown"
+                  ? `${tr("Timer Tidur")}: ${formatSleepCountdown(sleepTimer.remainingSeconds)}`
+                  : sleepTimer.mode === "end-of-track"
+                    ? tr("Berhenti setelah lagu ini selesai")
+                    : tr("Timer Tidur")
+              }
+              aria-pressed={sleepTimer.mode !== "off"}
+              onClick={onOpenSleepTimer}
+            >
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.85"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79Z" />
+              </svg>
+              {sleepTimer.mode !== "off" && (
+                <span className="sleep-badge">
+                  {sleepTimer.mode === "end-of-track"
+                    ? "1♪"
+                    : formatSleepCountdown(sleepTimer.remainingSeconds)}
+                </span>
+              )}
+            </button>
+          )}
           {onOpenEqualizer && (
             <button
               className="icon-button eq-icon-btn"
@@ -560,6 +756,56 @@ export function Transport({
             </button>
           )}
         </div>
+        {desktop && (
+          <div className="window-controls" aria-label="Window controls">
+            <button
+              type="button"
+              className="win-btn"
+              aria-label="Minimize"
+              title="Minimize"
+              onClick={() => void getCurrentWindow().minimize().catch(() => {})}
+            >
+              <svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true">
+                <path d="M1.5 6h9" stroke="currentColor" strokeWidth="1.2" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="win-btn"
+              aria-label={maximized ? "Restore" : "Maximize"}
+              title={maximized ? "Restore" : "Maximize"}
+              onClick={() =>
+                void getCurrentWindow()
+                  .toggleMaximize()
+                  .then(() => getCurrentWindow().isMaximized())
+                  .then(setMaximized)
+                  .catch(() => {})
+              }
+            >
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                {maximized ? (
+                  <>
+                    <path d="M3.5 3.5V1.8h6.7v6.7H8.5" stroke="currentColor" strokeWidth="1.15" />
+                    <rect x="1.8" y="3.5" width="6.7" height="6.7" stroke="currentColor" strokeWidth="1.15" />
+                  </>
+                ) : (
+                  <rect x="1.8" y="1.8" width="8.4" height="8.4" rx="1" stroke="currentColor" strokeWidth="1.15" />
+                )}
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="win-btn win-close"
+              aria-label="Close"
+              title="Close"
+              onClick={() => void getCurrentWindow().close().catch(() => {})}
+            >
+              <svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true">
+                <path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
+              </svg>
+            </button>
+          </div>
+        )}
       </div>
 
       {failure && (

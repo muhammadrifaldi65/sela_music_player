@@ -13,10 +13,14 @@ import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 internal object Source {
+    @Volatile
+    var audioQuality: String = "highest"
     private val client = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS).callTimeout(60, TimeUnit.SECONDS).build()
     init {
@@ -83,19 +87,108 @@ internal object Source {
             }
         }.getOrNull()
     }
-    fun resolve(track: JSONObject): Resolved {
+    private fun findOfflineFile(offlineDir: File?, id: String): File? {
+        if (offlineDir == null || !offlineDir.isDirectory) return null
+        val candidates = listOf("$id.audio", "$id.m4a", "$id.webm", "$id.opus")
+        for (name in candidates) {
+            val file = File(offlineDir, name)
+            if (file.isFile && file.length() > 0L) return file
+        }
+        return null
+    }
+    fun downloadOffline(track: JSONObject, offlineDir: File): Pair<String, Long> {
+        val id = track.getString("id")
+        require(id.matches(Regex("[A-Za-z0-9_-]{11}"))) { "ID video tidak valid" }
+        if (!offlineDir.exists()) offlineDir.mkdirs()
+        findOfflineFile(offlineDir, id)?.let { existing ->
+            return Pair(existing.absolutePath, existing.length())
+        }
+        val info = try { StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id") }
+            catch (failure: Exception) { throw IOException("Ekstraksi audio gagal (${failure.javaClass.simpleName})") }
+        val candidates = info.audioStreams.filter { it.isUrl && it.content.startsWith("https://") }
+        val audio = when (audioQuality) {
+            "saver" -> candidates.filter { it.averageBitrate in 1..96 }.maxByOrNull { it.averageBitrate }
+                ?: candidates.minByOrNull { it.averageBitrate }
+            "standard" -> candidates.filter { it.averageBitrate in 1..160 }.maxByOrNull { it.averageBitrate }
+                ?: candidates.maxByOrNull { it.averageBitrate }
+            else -> candidates.maxWithOrNull(
+                compareBy<org.schabi.newpipe.extractor.stream.AudioStream> {
+                    if (it.format?.mimeType?.contains("opus", ignoreCase = true) == true) 1 else 0
+                }.thenBy { it.averageBitrate }
+            )
+        }
+            ?: throw IOException("Tidak ada stream audio yang bisa diunduh offline")
+        val ext = when {
+            audio.format?.suffix?.matches(Regex("[a-z0-9]{2,5}")) == true -> audio.format!!.suffix
+            else -> "audio"
+        }
+        val partFile = File(offlineDir, "$id.$ext.part")
+        val finalFile = File(offlineDir, "$id.$ext")
+        val req = okhttp3.Request.Builder().url(audio.content)
+            .header("User-Agent", "Mozilla/5.0").build()
+        val downloadClient = client.newBuilder()
+            .readTimeout(60, TimeUnit.SECONDS)
+            .callTimeout(240, TimeUnit.SECONDS)
+            .build()
+        downloadClient.newCall(req).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("Gagal mengunduh audio (HTTP ${response.code})")
+            val body = response.body ?: throw IOException("Respons audio kosong")
+            val maxBytes = 80L * 1024 * 1024
+            if (body.contentLength() > maxBytes) throw IOException("Ukuran audio terlalu besar (>80 MB)")
+            var total = 0L
+            body.byteStream().use { input ->
+                FileOutputStream(partFile).use { output ->
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n <= 0) break
+                        total += n
+                        if (total > maxBytes) {
+                            partFile.delete()
+                            throw IOException("Ukuran audio melebihi batas 80 MB")
+                        }
+                        output.write(buffer, 0, n)
+                    }
+                }
+            }
+            if (total <= 0L) {
+                partFile.delete()
+                throw IOException("File audio offline kosong")
+            }
+            if (finalFile.exists()) finalFile.delete()
+            if (!partFile.renameTo(finalFile)) {
+                partFile.copyTo(finalFile, overwrite = true)
+                partFile.delete()
+            }
+            return Pair(finalFile.absolutePath, total)
+        }
+    }
+    fun resolve(track: JSONObject, offlineDir: File? = null): Resolved {
         val id = track.getString("id")
         if (Uri.parse(id).scheme == "content") return Resolved(id, null, null, null, emptyList())
         require(id.matches(Regex("[A-Za-z0-9_-]{11}"))) { "ID video tidak valid" }
+        val fallbackThumb = "https://i.ytimg.com/vi/$id/hqdefault.jpg"
+        findOfflineFile(offlineDir, id)?.let { localFile ->
+            return Resolved(Uri.fromFile(localFile).toString(), null, fallbackThumb, null, emptyList())
+        }
         val info = try { StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id") }
             catch (failure: Exception) { throw IOException("Ekstraksi sumber gagal (${failure.javaClass.simpleName})") }
-        val audio = info.audioStreams.filter { it.isUrl && it.content.startsWith("https://") }
-            .maxByOrNull { it.averageBitrate }
+        val candidates = info.audioStreams.filter { it.isUrl && it.content.startsWith("https://") }
+        val audio = when (audioQuality) {
+            "saver" -> candidates.filter { it.averageBitrate in 1..96 }.maxByOrNull { it.averageBitrate }
+                ?: candidates.minByOrNull { it.averageBitrate }
+            "standard" -> candidates.filter { it.averageBitrate in 1..160 }.maxByOrNull { it.averageBitrate }
+                ?: candidates.maxByOrNull { it.averageBitrate }
+            else -> candidates.maxWithOrNull(
+                compareBy<org.schabi.newpipe.extractor.stream.AudioStream> {
+                    if (it.format?.mimeType?.contains("opus", ignoreCase = true) == true) 1 else 0
+                }.thenBy { it.averageBitrate }
+            )
+        }
         val uri = audio?.content ?: info.hlsUrl.takeIf { it.startsWith("https://") }
             ?: info.dashMpdUrl.takeIf { it.startsWith("https://") }
             ?: throw IOException("Tidak ada stream audio yang didukung")
         val mime = if (audio != null) audio.format?.mimeType else if (uri == info.hlsUrl) "application/x-mpegURL" else "application/dash+xml"
-        val fallbackThumb = "https://i.ytimg.com/vi/$id/hqdefault.jpg"
         val artworkUrl = info.thumbnails
             .filter { it.url.startsWith("https://") }
             .maxByOrNull { it.width * it.height }

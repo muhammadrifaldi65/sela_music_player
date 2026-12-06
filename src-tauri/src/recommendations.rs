@@ -15,7 +15,7 @@ fn words(text: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
 }
-fn artist(text: &str) -> String {
+pub(crate) fn artist(text: &str) -> String {
     let mut value = words(text);
     for suffix in [" topic", "vevo"] {
         if value.ends_with(suffix) {
@@ -24,7 +24,7 @@ fn artist(text: &str) -> String {
     }
     value.trim().to_owned()
 }
-fn identity(track: &Track) -> (String, String) {
+pub(crate) fn identity(track: &Track) -> (String, String) {
     let title = track.title.replace(['–', '—'], "-");
     let (performer, song) = match title.split_once(" - ") {
         Some((prefix, song)) => (artist(prefix), song),
@@ -146,6 +146,11 @@ fn text(value: &Value) -> String {
 }
 
 pub async fn radio(seed: &str) -> Result<Vec<Track>, String> {
+    radio_in(seed, "US").await
+}
+
+/// Watch-next radio using the listener's chosen YouTube Music region.
+pub async fn radio_in(seed: &str, region: &str) -> Result<Vec<Track>, String> {
     if !valid_id(seed) {
         return Err("ID video tidak valid".into());
     }
@@ -155,7 +160,7 @@ pub async fn radio(seed: &str) -> Result<Vec<Track>, String> {
         .map_err(|error| error.to_string())?;
     let mut response = client.post("https://music.youtube.com/youtubei/v1/next?prettyPrint=false")
         .header("Origin", "https://music.youtube.com").header("User-Agent", "Mozilla/5.0")
-        .json(&json!({"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"1.20261013.01.00","hl":"en","gl":"US"}},
+        .json(&json!({"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"1.20261013.01.00","hl":"en","gl":region}},
             "videoId":seed,"playlistId":format!("RDAMVM{seed}"),"isAudioOnly":true,"enablePersistentPlaylistPanel":true}))
         .send().await.map_err(|error| error.to_string())?.error_for_status().map_err(|error| error.to_string())?;
     let mut bytes = Vec::new();

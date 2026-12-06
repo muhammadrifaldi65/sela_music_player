@@ -41,12 +41,12 @@ function accentLuminance(hex: string): number {
 }
 function readableAccent(hex: string): string {
   const m = /^#([0-9a-f]{6})$/i.exec(hex);
-  if (!m) return "#a8ccf0";
+  if (!m) return "#a8c9f5";
   const n = parseInt(m[1], 16);
   const r = (n >> 16) & 255;
   const g = (n >> 8) & 255;
   const b = n & 255;
-  if (Math.max(r, g, b) < 48) return "#a8ccf0";
+  if (Math.max(r, g, b) < 48) return "#a8c9f5";
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
   if (luminance >= 0.28) return hex;
   const lift = (c: number) => Math.round(c + (234 - c) * 0.52);
@@ -58,7 +58,7 @@ export function applySettings(settings: AppSettings) {
   const a = settings.appearance,
     root = document.documentElement;
   const effectiveAccent = readableAccent(a.accent);
-  const onAccent = accentLuminance(effectiveAccent) >= 0.52 ? "#0f1729" : "#eaf1fb";
+  const onAccent = accentLuminance(effectiveAccent) >= 0.52 ? "#083256" : "#e3e2e6";
   for (const [key, value] of Object.entries({
     "--accent": effectiveAccent,
     "--on-accent": onAccent,
@@ -83,27 +83,29 @@ export function useSettings() {
     window.addEventListener("settings-changed", changed);
     request ??= invoke<AppSettings>("get_app_settings")
       .then(async (value) => {
+        const prevBg = value.appearance.background.toLowerCase();
+        const prevAccent = value.appearance.accent.toLowerCase();
         if (
-          localStorage.getItem("sela-navy-theme-v1") !== "1" &&
-          value.appearance.accent.toLowerCase() === "#fa2d48" &&
-          value.appearance.background.toLowerCase() === "#1f1f1f"
+          localStorage.getItem("sela-stitch-theme-v1") !== "1" &&
+          (prevBg === "#0f1729" || prevBg === "#1f1f1f") &&
+          (prevAccent === "#a8ccf0" || prevAccent === "#fa2d48")
         ) {
           const migrated: AppSettings = {
             ...value,
             appearance: {
               ...value.appearance,
-              accent: "#a8ccf0",
-              background: "#0f1729",
+              accent: "#a8c9f5",
+              background: "#121316",
             },
           };
-          localStorage.setItem("sela-navy-theme-v1", "1");
+          localStorage.setItem("sela-stitch-theme-v1", "1");
           const savedResult = await invoke<AppSettings>("save_app_settings", {
             settings: migrated,
           }).catch(() => migrated);
           applySettings(savedResult);
           return savedResult;
         }
-        localStorage.setItem("sela-navy-theme-v1", "1");
+        localStorage.setItem("sela-stitch-theme-v1", "1");
         applySettings(value);
         return value;
       })

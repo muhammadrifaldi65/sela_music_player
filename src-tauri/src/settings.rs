@@ -61,8 +61,8 @@ impl Default for AppSettings {
             initial_mode: "audio".into(),
             initial_volume: 80.0,
             appearance: Appearance {
-                accent: "#a8ccf0".into(),
-                background: "#0f1729".into(),
+                accent: "#a8c9f5".into(),
+                background: "#121316".into(),
                 blur: 30.0,
                 opacity: 0.84,
                 radius: 12.0,

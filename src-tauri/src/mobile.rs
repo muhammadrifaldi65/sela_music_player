@@ -189,3 +189,69 @@ pub async fn set_playback_options(
     }
     sync_queue(&app, &store).await
 }
+
+#[tauri::command]
+pub async fn save_offline_track(
+    track: crate::library::Track,
+    app: tauri::AppHandle,
+    store: tauri::State<'_, Store>,
+) -> Result<crate::offline::OfflineTrack, String> {
+    if !crate::offline::valid_id(&track.id) {
+        return Err("ID lagu tidak valid untuk disimpan offline.".into());
+    }
+    let response = call(&app, "downloadOffline", json!({"track": track})).await?;
+    let path_str = response
+        .get("path")
+        .and_then(Value::as_str)
+        .ok_or("Path file offline tidak valid")?;
+    let size_bytes = response
+        .get("sizeBytes")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let db = store.0.lock().map_err(|e| e.to_string())?;
+    crate::offline::record(&db, &track, std::path::Path::new(path_str), size_bytes)
+}
+
+#[tauri::command]
+pub async fn share_file(
+    filename: String,
+    mime_type: String,
+    base64_data: String,
+    app: tauri::AppHandle,
+) -> Result<bool, String> {
+    if filename.trim().is_empty() || base64_data.len() > 16 * 1024 * 1024 {
+        return Err("File tidak valid atau terlalu besar untuk dibagikan.".into());
+    }
+    call(
+        &app,
+        "shareFile",
+        json!({
+            "filename": filename,
+            "mimeType": mime_type,
+            "base64Data": base64_data,
+        }),
+    )
+    .await?;
+    Ok(true)
+}
+
+#[tauri::command]
+pub async fn set_mobile_audio_quality(
+    quality: String,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    if !matches!(quality.as_str(), "saver" | "standard" | "highest") {
+        return Err("Pilihan kualitas audio tidak valid.".into());
+    }
+    call(&app, "setAudioQuality", json!({ "quality": quality })).await?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn open_external_url(url: String, app: tauri::AppHandle) -> Result<(), String> {
+    if !crate::updater::is_trusted_url(&url) {
+        return Err("Tautan tidak diizinkan.".into());
+    }
+    call(&app, "openExternalUrl", json!({ "url": url })).await?;
+    Ok(())
+}

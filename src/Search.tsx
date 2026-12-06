@@ -284,6 +284,28 @@ export function Search() {
               >
                 {tr("Putar berikutnya")}
               </button>
+              <button
+                onClick={async () => {
+                  remember(query);
+                  try {
+                    setNotice(
+                      tr("Menyimpan {title} ke offline…", { title: t.title }),
+                    );
+                    await invoke("save_offline_track", {
+                      track: { ...t, channel: t.channel ?? null },
+                    });
+                    window.dispatchEvent(new Event("offline-changed"));
+                    setNotice(
+                      tr("Tersimpan offline: {title}", { title: t.title }),
+                    );
+                  } catch (e) {
+                    setNotice("");
+                    setError(errorText(e));
+                  }
+                }}
+              >
+                {tr("Simpan offline")}
+              </button>
               <button onClick={() => { remember(query); setAdding(t); }}>
                 {tr("Tambah ke playlist")}
               </button>

@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="sela_bg">#FF0F1729</color>
-    <color name="sela_surface">#FF141E36</color>
-    <color name="sela_accent">#FFA8CCF0</color>
-    <color name="ic_launcher_background">#FF17243C</color>
-    <color name="black">#FF000000</color>
-    <color name="white">#FFFFFFFF</color>
+    <color name="sela_bg">#121316</color>
+    <color name="sela_surface">#0D0E11</color>
+    <color name="sela_accent">#A8C9F5</color>
 </resources>

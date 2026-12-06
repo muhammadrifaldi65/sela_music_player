@@ -30,9 +30,9 @@ fn source_shelf<'a>(value: &'a Value, category: &str) -> Option<&'a Vec<Value>> 
     })
 }
 
-fn append_tracks(items: &[Value], tracks: &mut Vec<Track>) {
+pub(crate) fn append_tracks_into(items: &[Value], tracks: &mut Vec<Track>, limit: usize) {
     for item in items {
-        if tracks.len() >= 24 {
+        if tracks.len() >= limit {
             break;
         }
         let fields = if let Some(row) = item.get("musicResponsiveListItemRenderer") {
@@ -44,7 +44,8 @@ fn append_tracks(items: &[Value], tracks: &mut Vec<Track>) {
                 continue;
             }
             (
-                row.pointer("/playlistItemData/videoId"),
+                row.pointer("/playlistItemData/videoId")
+                    .or_else(|| row.pointer("/overlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint/watchEndpoint/videoId")),
                 row.pointer(
                     "/flexColumns/0/musicResponsiveListItemFlexColumnRenderer/text/runs/0/text",
                 ),
@@ -76,6 +77,10 @@ fn append_tracks(items: &[Value], tracks: &mut Vec<Track>) {
     }
 }
 
+fn append_tracks(items: &[Value], tracks: &mut Vec<Track>) {
+    append_tracks_into(items, tracks, 24);
+}
+
 fn append_album_tracks(value: &Value, tracks: &mut Vec<Track>) {
     // Only the album's track list; never descend into related-release carousels.
     if let Some(sections) = value.pointer("/contents/twoColumnBrowseResultsRenderer/secondaryContents/sectionListRenderer/contents").and_then(Value::as_array) {
@@ -88,18 +93,119 @@ fn append_album_tracks(value: &Value, tracks: &mut Vec<Track>) {
     }
 }
 
-async fn browse(client: &reqwest::Client, id: &str) -> Result<Value, String> {
+fn append_playlist_tracks(value: &Value, tracks: &mut Vec<Track>) {
+    if let Some(sections) = value
+        .pointer("/contents/twoColumnBrowseResultsRenderer/secondaryContents/sectionListRenderer/contents")
+        .and_then(Value::as_array)
+    {
+        for section in sections {
+            let items = section
+                .pointer("/musicPlaylistShelfRenderer/contents")
+                .or_else(|| section.pointer("/musicShelfRenderer/contents"))
+                .and_then(Value::as_array);
+            if let Some(items) = items {
+                append_tracks(items, tracks);
+                break;
+            }
+        }
+    }
+}
+
+fn chart_playlist_id(value: &Value) -> Option<&str> {
+    let sections = value
+        .pointer("/contents/singleColumnBrowseResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents")?
+        .as_array()?;
+    let mut fallback = None;
+    for section in sections {
+        let Some(shelf) = section.get("musicCarouselShelfRenderer") else {
+            continue;
+        };
+        let Some(contents) = shelf.get("contents").and_then(Value::as_array) else {
+            continue;
+        };
+        for item in contents {
+            let Some(card) = item.get("musicTwoRowItemRenderer") else {
+                continue;
+            };
+            let title = card
+                .pointer("/title/runs/0/text")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let Some(browse_id) = card
+                .pointer("/navigationEndpoint/browseEndpoint/browseId")
+                .and_then(Value::as_str)
+            else {
+                continue;
+            };
+            if title.starts_with("Trending 20") {
+                return Some(browse_id);
+            }
+            if fallback.is_none() && title.contains("Daily Top") {
+                fallback = Some(browse_id);
+            }
+        }
+    }
+    fallback
+}
+
+async fn browse(client: &reqwest::Client, id: &str, region: &str, form_region: bool) -> Result<Value, String> {
+    let mut body = json!({
+        "context": {
+            "client": {
+                "clientName": "WEB_REMIX",
+                "clientVersion": "1.20261012.01.00",
+                "hl": "en",
+                "gl": region
+            }
+        },
+        "browseId": id
+    });
+    if form_region {
+        body["formData"] = json!({"selectedValues": [region]});
+    }
     client.post("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false")
-        .json(&json!({"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"1.20261012.01.00","hl":"en","gl":"ID"}},"browseId":id}))
+        .json(&body)
         .send().await.map_err(|e| format!("YouTube Music request failed: {e}"))?
         .error_for_status().map_err(|e| format!("YouTube Music rejected request: {e}"))?
         .json().await.map_err(|e| format!("Invalid YouTube Music response: {e}"))
 }
 
+pub(crate) async fn regional_trending_tracks(client: &reqwest::Client, region: &str) -> Vec<Track> {
+    let Ok(charts) = browse(client, "FEmusic_charts", region, true).await else {
+        return Vec::new();
+    };
+    let Some(playlist_id) = chart_playlist_id(&charts) else {
+        return Vec::new();
+    };
+    let Ok(playlist) = browse(client, playlist_id, region, false).await else {
+        return Vec::new();
+    };
+    let mut tracks = Vec::new();
+    append_playlist_tracks(&playlist, &mut tracks);
+    tracks
+}
+
 #[tauri::command]
-pub async fn music_home() -> Result<Vec<HomeShelf>, String> {
+pub async fn music_home(
+    region: Option<String>,
+    store: tauri::State<'_, crate::Store>,
+) -> Result<Vec<HomeShelf>, String> {
+    let resolved_region = match region {
+        Some(r) => {
+            let code = r.trim().to_ascii_uppercase();
+            if crate::discovery::valid_region(&code) {
+                code
+            } else {
+                crate::discovery::DEFAULT_REGION.to_string()
+            }
+        }
+        None => {
+            let db = store.0.lock().map_err(|e| e.to_string())?;
+            crate::discovery::read_region_and_reset(&db)?.0
+        }
+    };
     let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(8))
+        .timeout(std::time::Duration::from_secs(10))
         .user_agent("Mozilla/5.0")
         .build()
         .map_err(|e| e.to_string())?;
@@ -117,17 +223,38 @@ pub async fn music_home() -> Result<Vec<HomeShelf>, String> {
             error: None,
         },
     ];
-    let explore = match browse(&client, "FEmusic_explore").await {
-        Ok(value) => value,
+    let client_explore = client.clone();
+    let region_explore = resolved_region.clone();
+    let explore_task = tauri::async_runtime::spawn(async move {
+        browse(&client_explore, "FEmusic_explore", &region_explore, false).await
+    });
+    let client_chart = client.clone();
+    let region_chart = resolved_region.clone();
+    let chart_task = tauri::async_runtime::spawn(async move {
+        regional_trending_tracks(&client_chart, &region_chart).await
+    });
+    let explore_res = explore_task.await.map_err(|e| e.to_string())?;
+    let chart_tracks = chart_task.await.unwrap_or_default();
+    let explore = match explore_res {
+        Ok(value) => Some(value),
         Err(error) => {
-            for shelf in &mut shelves {
-                shelf.error = Some(error.clone());
+            shelves[0].error = Some(error.clone());
+            if chart_tracks.is_empty() {
+                shelves[1].error = Some(error);
+                return Ok(shelves);
             }
-            return Ok(shelves);
+            None
         }
     };
     for shelf in &mut shelves {
-        let Some(items) = source_shelf(&explore, shelf.id) else {
+        if shelf.id == "trending" && !chart_tracks.is_empty() {
+            shelf.items = chart_tracks.clone();
+            continue;
+        }
+        let Some(explore_val) = explore.as_ref() else {
+            continue;
+        };
+        let Some(items) = source_shelf(explore_val, shelf.id) else {
             shelf.error = Some("YouTube Music did not provide this category".into());
             continue;
         };
@@ -155,7 +282,7 @@ pub async fn music_home() -> Result<Vec<HomeShelf>, String> {
                 if shelf.items.len() >= 24 {
                     break;
                 }
-                match browse(&client, id).await {
+                match browse(&client, id, &resolved_region, false).await {
                     Ok(album) => {
                         let previous = shelf.items.len();
                         append_album_tracks(&album, &mut shelf.items);
@@ -226,5 +353,43 @@ mod tests {
         append_album_tracks(&album, &mut album_tracks);
         assert_eq!(album_tracks.len(), 1);
         assert_eq!(album_tracks[0].id, "actual-song");
+    }
+
+    #[test]
+    fn chart_playlist_id_prefers_trending_20_and_parses_playlist_tracks() {
+        let charts = json!({"contents":{"singleColumnBrowseResultsRenderer":{"tabs":[{
+            "tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+                {"musicCarouselShelfRenderer":{"contents":[
+                    {"musicTwoRowItemRenderer":{
+                        "title":{"runs":[{"text":"Daily Top Music Videos - United States"}]},
+                        "navigationEndpoint":{"browseEndpoint":{"browseId":"VLdaily"}}
+                    }},
+                    {"musicTwoRowItemRenderer":{
+                        "title":{"runs":[{"text":"Trending 20 United States"}]},
+                        "navigationEndpoint":{"browseEndpoint":{"browseId":"VLtrend20"}}
+                    }}
+                ]}}
+            ]}}}
+        }]}}});
+        assert_eq!(chart_playlist_id(&charts), Some("VLtrend20"));
+
+        let playlist = json!({"contents":{"twoColumnBrowseResultsRenderer":{
+            "secondaryContents":{"sectionListRenderer":{"contents":[
+                {"musicPlaylistShelfRenderer":{"contents":[
+                    {"musicResponsiveListItemRenderer":{
+                        "playlistItemData":{"videoId":"usTrack0001"},
+                        "flexColumns":[
+                            {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"US Hit"}]}}},
+                            {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"US Artist"}]}}}
+                        ]
+                    }}
+                ]}}
+            ]}}
+        }}});
+        let mut tracks = Vec::new();
+        append_playlist_tracks(&playlist, &mut tracks);
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(tracks[0].id, "usTrack0001");
+        assert_eq!(tracks[0].channel.as_deref(), Some("US Artist"));
     }
 }

@@ -1,19 +1,25 @@
 import { useTranslation, t as tr, errorText } from "./i18n";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { playPlaylist, playTrack, playback, type Entry } from "./playback";
+import { useOfflineIds } from "./offlineStore";
+import { showToast } from "./toast";
 export function PlaylistTracks({
   playlist,
 }: {
   playlist: { id: number; name: string };
 }) {
   const { t: tr, locale } = useTranslation();
+  const offlineIds = useOfflineIds();
   const [entries, setEntries] = useState<Entry[]>([]),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
+    [filter, setFilter] = useState(""),
     [busy, setBusy] = useState(false),
     [loading, setLoading] = useState(true),
-    [playing, setPlaying] = useState(playback.loading);
+    [playing, setPlaying] = useState(playback.loading),
+    [batchOffline, setBatchOffline] = useState<{ done: number; total: number } | null>(null);
+  const cancelBatchRef = useRef(false);
   useEffect(() => {
     let active = true;
     let request = 0;
@@ -109,6 +115,67 @@ export function PlaylistTracks({
       setBusy(false);
     }
   }
+  async function playShuffled() {
+    if (!entries.length || busy || playing) return;
+    setError("");
+    try {
+      const shuffled = await invoke<Entry[]>("play_playlist_shuffled", {
+        playlistId: playlist.id,
+      });
+      window.dispatchEvent(new Event("queue-changed"));
+      if (shuffled[0]) {
+        await playTrack(shuffled[0].track, shuffled[0].entry_id);
+      }
+      showToast(tr("Memutar playlist secara acak."));
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+  async function downloadAllOffline() {
+    if (batchOffline) {
+      cancelBatchRef.current = true;
+      return;
+    }
+    const uniqueTracks = entries
+      .map((e) => e.track)
+      .filter((t, idx, arr) => arr.findIndex((x) => x.id === t.id) === idx)
+      .filter((t) => !offlineIds.has(t.id));
+    if (uniqueTracks.length === 0) {
+      showToast(tr("Semua lagu di playlist ini sudah tersimpan offline."));
+      return;
+    }
+    cancelBatchRef.current = false;
+    setBatchOffline({ done: 0, total: uniqueTracks.length });
+    let saved = 0;
+    for (let i = 0; i < uniqueTracks.length; i += 1) {
+      if (cancelBatchRef.current) break;
+      const track = uniqueTracks[i];
+      try {
+        await invoke("save_offline_track", {
+          track: { ...track, channel: track.channel ?? null },
+        });
+        saved += 1;
+        window.dispatchEvent(new Event("offline-changed"));
+      } catch {
+        // continue with remaining tracks
+      }
+      setBatchOffline({ done: i + 1, total: uniqueTracks.length });
+    }
+    setBatchOffline(null);
+    showToast(
+      cancelBatchRef.current
+        ? tr("Unduhan playlist dihentikan ({saved} lagu tersimpan).", { saved })
+        : tr("{saved} lagu disimpan offline.", { saved }),
+    );
+  }
+  const query = filter.trim().toLowerCase();
+  const visibleEntries = query
+    ? entries.filter(
+        (e) =>
+          e.track.title.toLowerCase().includes(query) ||
+          (e.track.channel ?? "").toLowerCase().includes(query),
+      )
+    : entries;
   return (
     <section
       className="playlist-detail"
@@ -150,6 +217,31 @@ export function PlaylistTracks({
               {tr("Putar semua")}
             </button>
             {entries.length >= 2 && (
+              <button
+                type="button"
+                className="secondary-action-btn"
+                disabled={playing || busy || loading}
+                onClick={() => void playShuffled()}
+              >
+                {tr("Acak & putar")}
+              </button>
+            )}
+            {entries.length > 0 && (
+              <button
+                type="button"
+                className="secondary-action-btn"
+                disabled={loading}
+                onClick={() => void downloadAllOffline()}
+              >
+                {batchOffline
+                  ? tr("Mengunduh {done}/{total}… (Batal)", {
+                      done: batchOffline.done,
+                      total: batchOffline.total,
+                    })
+                  : tr("Unduh semua offline")}
+              </button>
+            )}
+            {entries.length >= 2 && (
               <div className="playlist-organize-bar">
                 <button
                   type="button"
@@ -184,6 +276,17 @@ export function PlaylistTracks({
           </div>
         </div>
       </div>
+      {entries.length > 4 && (
+        <div className="special-filter-bar">
+          <input
+            type="search"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder={tr("Cari lagu di dalam playlist…")}
+            aria-label={tr("Cari lagu di dalam playlist…")}
+          />
+        </div>
+      )}
       {notice && (
         <p className="home-notice" role="status">
           {notice}
@@ -199,7 +302,7 @@ export function PlaylistTracks({
         )
       )}
       <ol className="playlist-song-list">
-        {entries.map((entry, index) => (
+        {visibleEntries.map((entry, index) => (
           <li
             key={entry.entry_id}
             draggable={!busy}
@@ -227,7 +330,14 @@ export function PlaylistTracks({
                 void playTrack(entry.track).catch((e) => setError(errorText(e)))
               }
             >
-              <strong>{entry.track.title}</strong>
+              <strong>
+                {entry.track.title}
+                {offlineIds.has(entry.track.id) && (
+                  <span className="offline-dot-badge" title={tr("Tersedia offline")}>
+                    ↓
+                  </span>
+                )}
+              </strong>
               <span>{entry.track.channel ?? "YouTube"}</span>
             </button>
             <details>
@@ -283,6 +393,37 @@ export function PlaylistTracks({
                   }}
                 >
                   {tr("Mulai radio dari lagu ini")}
+                </button>
+                <button
+                  onClick={async (event) => {
+                    const menu = event.currentTarget.closest("details");
+                    if (menu) menu.open = false;
+                    try {
+                      setNotice(
+                        tr("Menyimpan {title} ke offline…", {
+                          title: entry.track.title,
+                        }),
+                      );
+                      await invoke("save_offline_track", {
+                        track: {
+                          ...entry.track,
+                          channel: entry.track.channel ?? null,
+                        },
+                      });
+                      window.dispatchEvent(new Event("offline-changed"));
+                      showToast(
+                        tr("Tersimpan offline: {title}", {
+                          title: entry.track.title,
+                        }),
+                      );
+                      setNotice("");
+                    } catch (e) {
+                      setNotice("");
+                      setError(errorText(e));
+                    }
+                  }}
+                >
+                  {tr("Simpan offline")}
                 </button>
                 <button
                   onClick={async (event) => {

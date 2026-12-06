@@ -19,6 +19,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
 
@@ -133,7 +134,7 @@ class PlaybackService : MediaSessionService() {
         recorded = false
         sessionId = UUID.randomUUID().toString()
         extraction.execute {
-            val result = runCatching { Source.resolve(track) }
+            val result = runCatching { Source.resolve(track, File(filesDir, "offline")) }
             main.post {
                 if (request != generation) { complete("Permintaan pemutaran diganti"); return@post }
                 result.fold({ source ->
@@ -196,6 +197,28 @@ class PlaybackService : MediaSessionService() {
             }
         }
     }
+    private fun audioInfoJson(): Any {
+        val fmt = player.audioFormat ?: return JSONObject.NULL
+        val mime = fmt.sampleMimeType ?: return JSONObject.NULL
+        val codec = when {
+            mime.contains("flac", ignoreCase = true) -> "FLAC"
+            mime.contains("alac", ignoreCase = true) -> "ALAC"
+            mime.contains("raw", ignoreCase = true) || mime.contains("wav", ignoreCase = true) -> "PCM"
+            mime.contains("opus", ignoreCase = true) -> "OPUS"
+            mime.contains("mp4a", ignoreCase = true) || mime.contains("aac", ignoreCase = true) -> "AAC"
+            mime.contains("mpeg", ignoreCase = true) -> "MP3"
+            mime.contains("vorbis", ignoreCase = true) -> "VORBIS"
+            else -> mime.substringAfter('/').uppercase()
+        }
+        val lossless = codec in listOf("FLAC", "ALAC", "PCM")
+        val sampleRate = fmt.sampleRate.takeIf { it > 0 }
+        val bitrateKbps = fmt.bitrate.takeIf { it > 0 }?.div(1000)
+        return JSONObject()
+            .put("codec", codec)
+            .put("sampleRate", sampleRate ?: JSONObject.NULL)
+            .put("bitrateKbps", bitrateKbps ?: JSONObject.NULL)
+            .put("lossless", lossless)
+    }
     fun state(): JSONObject = JSONObject().put("position", player.currentPosition / 1000.0)
         .put("duration", if (player.duration == C.TIME_UNSET) 0.0 else player.duration / 1000.0)
         .put("paused", !player.playWhenReady).put("ended", player.playbackState == Player.STATE_ENDED)
@@ -203,6 +226,7 @@ class PlaybackService : MediaSessionService() {
         .put("volume", player.volume * 100.0).put("track", current ?: JSONObject.NULL)
         .put("entryId", entryId ?: JSONObject.NULL).put("error", error ?: JSONObject.NULL)
         .put("repeat", repeat).put("autoplay", autoplay)
+        .put("audioInfo", audioInfoJson())
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
     override fun onTaskRemoved(rootIntent: Intent?) { if (!player.playWhenReady) stopSelf() }
     override fun onDestroy() {

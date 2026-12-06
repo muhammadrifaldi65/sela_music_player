@@ -6,6 +6,8 @@ import { Lyrics } from "./Lyrics";
 import { Queue } from "./Queue";
 import { Icon } from "./Icon";
 import { SelaIcon } from "./SelaIcon";
+import { submitTrackFeedback, useTrackFeedbackMap } from "./GenreDiscovery";
+import { formatSleepCountdown, useSleepTimer } from "./sleepTimer";
 import "./PlayerLyrics.css";
 
 function clock(seconds: number | null | undefined) {
@@ -17,6 +19,8 @@ function clock(seconds: number | null | undefined) {
 export function NowPlaying() {
   const { t: tr } = useTranslation();
   const [tab, setTab] = useState<"queue" | "lyrics">("lyrics");
+  const feedbackMap = useTrackFeedbackMap();
+  const sleepTimer = useSleepTimer();
   const [phase, setPhase] = useState<"closed" | "entering" | "open" | "closing">("closed"),
     [, refresh] = useState(0),
     [desktop, setDesktop] = useState(false),
@@ -27,7 +31,10 @@ export function NowPlaying() {
     panel = useRef<HTMLElement>(null);
   const surfaceWrites = useRef(Promise.resolve());
   const open = phase !== "closed";
-  const track = playback.selected ?? playback.current?.track;
+  const track = playback.selected ?? playback.current?.track ?? playback.state?.track ?? null;
+  const isLocalTrack = Boolean(
+    track && (track.id.startsWith("local:") || track.id.startsWith("content:")),
+  );
   useLayoutEffect(() => {
     if (phase !== "entering" && phase !== "closing") return;
     let active = true;
@@ -38,6 +45,12 @@ export function NowPlaying() {
     });
     return () => { active = false; };
   }, [phase]);
+  useEffect(() => {
+    document.body.classList.toggle("now-playing-open", open);
+    return () => {
+      document.body.classList.remove("now-playing-open");
+    };
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement as HTMLElement | null;
@@ -65,7 +78,7 @@ export function NowPlaying() {
       .then((value) => setDesktop(value !== "android"))
       .catch((e) => setError(errorText(e)));
     const show = () => {
-      if (playback.current || playback.selected) {
+      if (playback.current || playback.selected || playback.state?.track) {
         setPhase((value) => value === "closed" || value === "closing" ? "entering" : "closing");
       }
     };
@@ -187,12 +200,14 @@ export function NowPlaying() {
     };
   }, [desktop, phase, !!track]);
   if (!open || !track) return null;
-  const artwork = `https://i.ytimg.com/vi/${track.id}/hqdefault.jpg`;
+  const artwork = isLocalTrack
+    ? ""
+    : `https://i.ytimg.com/vi/${track.id}/hqdefault.jpg`;
   return (
     <section
       ref={panel}
       className={`expanded-player is-${phase}`}
-      style={{ "--artwork": `url("${artwork}")` } as CSSProperties}
+      style={artwork ? ({ "--artwork": `url("${artwork}")` } as CSSProperties) : undefined}
       aria-label={tr("Sedang diputar")}
       role="region"
     >
@@ -244,10 +259,16 @@ export function NowPlaying() {
               playback.mode === "video" ? tr("Video lagu") : tr("Artwork lagu")
             }
           >
-            <img
-              src={artwork}
-              alt={tr("Artwork {title}", { title: track.title })}
-            />
+            {artwork ? (
+              <img
+                src={artwork}
+                alt={tr("Artwork {title}", { title: track.title })}
+              />
+            ) : (
+              <div className="empty-art" style={{ width: "100%", height: "100%", display: "grid", placeItems: "center" }}>
+                <SelaIcon size={96} />
+              </div>
+            )}
           </div>
           {(switching || playback.loading) && (
             <p role="status" className="media-status">
@@ -255,8 +276,123 @@ export function NowPlaying() {
             </p>
           )}
           {error && <p role="alert">{error}</p>}
-          <h2>{track.title}</h2>
-          <p>{track.channel}</p>
+          <div className="now-playing-meta-row">
+            <div>
+              <h2>{track.title}</h2>
+              <p>{track.channel}</p>
+              {playback.state?.audioInfo && (
+                <span
+                  className={
+                    playback.state.audioInfo.lossless
+                      ? "audio-quality-pill is-lossless"
+                      : "audio-quality-pill"
+                  }
+                >
+                  {playback.state.audioInfo.lossless ? "LOSSLESS · " : ""}
+                  {playback.state.audioInfo.codec}
+                  {playback.state.audioInfo.sampleRate
+                    ? ` · ${(playback.state.audioInfo.sampleRate / 1000).toFixed(1)} kHz`
+                    : ""}
+                  {!playback.state.audioInfo.lossless &&
+                  playback.state.audioInfo.bitrateKbps
+                    ? ` · ${playback.state.audioInfo.bitrateKbps} kbps`
+                    : ""}
+                </span>
+              )}
+            </div>
+            <div className="now-playing-feedback" role="group" aria-label={tr("Umpan balik lagu")}>
+              <button
+                type="button"
+                className="np-fb-btn"
+                aria-pressed={!isLocalTrack && feedbackMap[track.id] === 1}
+                disabled={isLocalTrack}
+                aria-label={
+                  feedbackMap[track.id] === 1
+                    ? tr("Hapus suka")
+                    : tr("Sukai lagu ini")
+                }
+                title={
+                  feedbackMap[track.id] === 1
+                    ? tr("Hapus suka")
+                    : tr("Sukai lagu ini")
+                }
+                onClick={() => {
+                  const nextSignal = feedbackMap[track.id] === 1 ? 0 : 1;
+                  void submitTrackFeedback(track, nextSignal).catch((e) =>
+                    setError(errorText(e)),
+                  );
+                }}
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill={feedbackMap[track.id] === 1 ? "currentColor" : "none"}
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                className="np-fb-btn"
+                aria-pressed={!isLocalTrack && feedbackMap[track.id] === -1}
+                disabled={isLocalTrack}
+                aria-label={tr("Kurangi lagu seperti ini")}
+                title={tr("Kurangi lagu seperti ini")}
+                onClick={() => {
+                  const nextSignal = feedbackMap[track.id] === -1 ? 0 : -1;
+                  void submitTrackFeedback(track, nextSignal).catch((e) =>
+                    setError(errorText(e)),
+                  );
+                }}
+              >
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill={feedbackMap[track.id] === -1 ? "currentColor" : "none"}
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M17 14V2M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                className={`np-fb-btn ${sleepTimer.mode !== "off" ? "is-timer-active" : ""}`}
+                aria-pressed={sleepTimer.mode !== "off"}
+                aria-label={tr("Timer Tidur")}
+                title={
+                  sleepTimer.mode === "countdown"
+                    ? `${tr("Timer Tidur")}: ${formatSleepCountdown(sleepTimer.remainingSeconds)}`
+                    : tr("Timer Tidur")
+                }
+                onClick={() => window.dispatchEvent(new Event("open-sleep-timer"))}
+              >
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill={sleepTimer.mode !== "off" ? "currentColor" : "none"}
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79Z" />
+                </svg>
+              </button>
+            </div>
+          </div>
           <div className="mobile-sheet-controls">
             <div className="mobile-sheet-scrubber">
               <input

@@ -4,11 +4,14 @@ import { changePlayback, playback, playTrack, type PlaybackState } from "./playb
 import { useLyrics } from "./lyricState";
 import { Icon } from "./Icon";
 import { SelaIcon } from "./SelaIcon";
+import { submitTrackFeedback, useTrackFeedbackMap } from "./GenreDiscovery";
+import { toggleMuteVolume } from "./shortcuts";
 import { errorText, useTranslation } from "./i18n";
 
 export function MiniPlayer({ onExit }: { onExit: () => void }) {
   const { t } = useTranslation();
   const lyrics = useLyrics();
+  const feedbackMap = useTrackFeedbackMap();
   const [state, setState] = useState<PlaybackState>(
     playback.state ?? {
       position: null,
@@ -90,8 +93,8 @@ export function MiniPlayer({ onExit }: { onExit: () => void }) {
   }
 
   return (
-    <main className="mini-player-shell" aria-label={t("Mini Player")}>
-      <div className="mini-player-top">
+    <main className="mini-player-shell" aria-label={t("Mini Player")} data-tauri-drag-region>
+      <div className="mini-player-top" data-tauri-drag-region>
         <div className="mini-player-art">
           {current ? (
             <img
@@ -105,9 +108,9 @@ export function MiniPlayer({ onExit }: { onExit: () => void }) {
           )}
         </div>
 
-        <div className="mini-player-info">
-          <div className="mini-player-title-row">
-            <strong title={current?.title}>
+        <div className="mini-player-info" data-tauri-drag-region>
+          <div className="mini-player-title-row" data-tauri-drag-region>
+            <strong title={current?.title} data-tauri-drag-region>
               {current?.title ?? t("Temukan lagu berikutnya")}
             </strong>
             <button
@@ -180,6 +183,59 @@ export function MiniPlayer({ onExit }: { onExit: () => void }) {
             onClick={() => void skip(1)}
           >
             <Icon name="next" />
+          </button>
+          <button
+            type="button"
+            className="icon-button mini-like-btn"
+            aria-pressed={Boolean(current && feedbackMap[current.id] === 1)}
+            aria-label={
+              current && feedbackMap[current.id] === 1
+                ? t("Hapus suka")
+                : t("Sukai lagu ini")
+            }
+            title={
+              current && feedbackMap[current.id] === 1
+                ? t("Hapus suka")
+                : t("Sukai lagu ini")
+            }
+            disabled={!current}
+            onClick={() => {
+              if (!current) return;
+              const nextSignal = feedbackMap[current.id] === 1 ? 0 : 1;
+              void submitTrackFeedback(current, nextSignal).catch((e) =>
+                setError(errorText(e)),
+              );
+            }}
+          >
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill={current && feedbackMap[current.id] === 1 ? "currentColor" : "none"}
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={state.volume === 0 ? t("Aktifkan suara") : t("Bisukan suara")}
+            title={state.volume === 0 ? t("Aktifkan suara") : t("Bisukan suara")}
+            onClick={() => {
+              void toggleMuteVolume().catch((e) => setError(errorText(e)));
+            }}
+          >
+            {state.volume === 0 ? (
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M11 5 6 9H2v6h4l5 4V5Z" />
+                <path d="m22 9-6 6M16 9l6 6" />
+              </svg>
+            ) : (
+              <Icon name="volume" />
+            )}
           </button>
         </div>
 

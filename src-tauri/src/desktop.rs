@@ -1,7 +1,7 @@
 use crate::{
     audio_fx, discord, extractor,
     library::{Entry, Track},
-    player, queue, smtc, video_surface, youtube, Store,
+    offline, player, queue, smtc, video_surface, youtube, Store,
 };
 use std::{
     sync::Mutex,
@@ -137,6 +137,31 @@ pub async fn search(query: String, app: tauri::AppHandle) -> Result<serde_json::
     serde_json::from_slice(&output).map_err(|_| "Respons YouTube tidak valid".into())
 }
 async fn extract(app: &tauri::AppHandle, id: &str, mode: &str) -> Result<Source, String> {
+    if mode != "video" {
+        if let Some(store) = app.try_state::<Store>() {
+            if let Ok(db) = store.0.lock() {
+                if let Some(path) = offline::local_path(&db, id) {
+                    return Ok(Source {
+                        video: path.to_string_lossy().into(),
+                        audio: None,
+                    });
+                }
+            }
+        }
+    }
+    let audio_quality = app
+        .try_state::<Store>()
+        .and_then(|s| s.0.lock().ok().map(|db| audio_fx::read(&db).audio_quality))
+        .unwrap_or_else(|| "highest".into());
+    let format_selector = if mode == "video" {
+        "bestvideo[height<=1080]+bestaudio/best[height<=1080]"
+    } else {
+        match audio_quality.as_str() {
+            "saver" => "bestaudio[abr<=96]/bestaudio",
+            "standard" => "bestaudio[abr<=160]/bestaudio",
+            _ => "bestaudio[acodec*=opus]/bestaudio",
+        }
+    };
     let dir = app.path().resource_dir().map_err(|e| e.to_string())?;
     let mut command = tokio::process::Command::new(dir.join("yt-dlp.exe"));
     command.args([
@@ -146,11 +171,7 @@ async fn extract(app: &tauri::AppHandle, id: &str, mode: &str) -> Result<Source,
         "--no-playlist",
         "--get-url",
         "-f",
-        if mode == "video" {
-            "bestvideo[height<=1080]+bestaudio/best[height<=1080]"
-        } else {
-            "bestaudio"
-        },
+        format_selector,
         "--socket-timeout",
         "15",
         "--retries",
@@ -176,6 +197,79 @@ async fn extract(app: &tauri::AppHandle, id: &str, mode: &str) -> Result<Source,
         video: urls[0].into(),
         audio: urls.get(1).map(|s| (*s).into()),
     })
+}
+
+#[tauri::command]
+pub async fn save_offline_track(
+    track: Track,
+    app: tauri::AppHandle,
+    store: tauri::State<'_, Store>,
+) -> Result<offline::OfflineTrack, String> {
+    if !offline::valid_id(&track.id) {
+        return Err("ID lagu tidak valid untuk disimpan offline.".into());
+    }
+    if let Ok(db) = store.0.lock() {
+        if let Some(existing) = offline::list(&db)
+            .ok()
+            .and_then(|lib| lib.items.into_iter().find(|item| item.id == track.id))
+        {
+            if offline::local_path(&db, &track.id).is_some() {
+                return Ok(existing);
+            }
+        }
+    }
+    let offline_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("offline");
+    std::fs::create_dir_all(&offline_dir).map_err(|e| e.to_string())?;
+    let template = offline_dir.join(format!("{}.%(ext)s", track.id));
+    let resource_dir = app.path().resource_dir().map_err(|e| e.to_string())?;
+    let mut command = tokio::process::Command::new(resource_dir.join("yt-dlp.exe"));
+    command.args([
+        "--js-runtimes",
+        &format!("node:{}", resource_dir.join("node.exe").display()),
+        "--ignore-config",
+        "--no-playlist",
+        "--no-part",
+        "-f",
+        "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio",
+        "--socket-timeout",
+        "20",
+        "--retries",
+        "1",
+        "-o",
+        &template.to_string_lossy(),
+        "--",
+        &format!("https://www.youtube.com/watch?v={}", track.id),
+    ]);
+    command.kill_on_drop(true);
+    #[cfg(windows)]
+    command.creation_flags(0x08000000);
+    let _ = extractor::run(&mut command, 256 * 1024, 180).await?;
+
+    let prefix = format!("{}.", track.id);
+    let saved = std::fs::read_dir(&offline_dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .find(|path| {
+            path.is_file()
+                && path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with(&prefix) && !n.ends_with(".part"))
+        })
+        .ok_or_else(|| "File audio offline tidak ditemukan setelah unduhan.".to_string())?;
+
+    let size_bytes = std::fs::metadata(&saved).map(|m| m.len()).unwrap_or(0);
+    if size_bytes == 0 {
+        let _ = std::fs::remove_file(&saved);
+        return Err("File audio offline kosong.".into());
+    }
+    let db = store.0.lock().map_err(|e| e.to_string())?;
+    offline::record(&db, &track, &saved, size_bytes)
 }
 fn load(engine: &mut Engine, source: &Source, position: f64) -> Result<(), String> {
     engine.player.command(&["stop"])?;
@@ -362,6 +456,7 @@ pub async fn play(
 }
 struct MiniWindowState {
     active: bool,
+    was_maximized: bool,
     previous_size: Option<(f64, f64)>,
     previous_pos: Option<(i32, i32)>,
 }
@@ -414,6 +509,7 @@ pub fn set_mini_player(enabled: bool, app: tauri::AppHandle) -> Result<bool, Str
         return Ok(enabled);
     }
     if enabled {
+        mini.was_maximized = window.is_maximized().unwrap_or(false);
         let scale = window.scale_factor().unwrap_or(1.0);
         if let Ok(size) = window.inner_size() {
             mini.previous_size = Some((size.width as f64 / scale, size.height as f64 / scale));
@@ -438,15 +534,19 @@ pub fn set_mini_player(enabled: bool, app: tauri::AppHandle) -> Result<bool, Str
         let _ = window.set_min_size(Some(tauri::Size::Logical(tauri::LogicalSize::new(
             600.0, 550.0,
         ))));
-        let (w, h) = mini.previous_size.unwrap_or((1200.0, 800.0));
-        let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize::new(
-            w.max(600.0),
-            h.max(550.0),
-        )));
-        if let Some((x, y)) = mini.previous_pos {
-            let _ = window.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(
-                x, y,
+        if mini.was_maximized {
+            let _ = window.maximize();
+        } else {
+            let (w, h) = mini.previous_size.unwrap_or((1200.0, 800.0));
+            let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize::new(
+                w.max(600.0),
+                h.max(550.0),
             )));
+            if let Some((x, y)) = mini.previous_pos {
+                let _ = window.set_position(tauri::Position::Physical(
+                    tauri::PhysicalPosition::new(x, y),
+                ));
+            }
         }
     }
     mini.active = enabled;
@@ -467,13 +567,55 @@ pub fn set_paused(paused: bool, app: tauri::AppHandle) -> Result<(), String> {
     sync_smtc(&app, track.as_ref(), paused);
     Ok(())
 }
+fn is_lossless_codec(codec: &str) -> bool {
+    let lower = codec.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "flac" | "alac" | "wavpack" | "ape" | "tta" | "mlp" | "truehd"
+    ) || lower.starts_with("pcm_")
+        || lower.starts_with("dsd_")
+}
+
+#[tauri::command]
+pub async fn share_file(
+    _filename: String,
+    _mime_type: String,
+    _base64_data: String,
+) -> Result<bool, String> {
+    // Desktop handles download/clipboard directly in WebView; Android overrides with native Share Sheet.
+    Ok(false)
+}
+
 #[tauri::command]
 pub fn playback_state(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
     let managed = lock(&app)?;
     let engine = managed.lock().map_err(|e| e.to_string())?;
     let s = &engine.state;
+    let codec = engine.player.string("audio-codec-name");
+    let sample_rate = engine
+        .player
+        .number("audio-params/samplerate")
+        .ok()
+        .flatten()
+        .map(|v| v.round() as u32);
+    let bitrate_kbps = engine
+        .player
+        .number("audio-bitrate")
+        .ok()
+        .flatten()
+        .map(|v| (v / 1000.0).round() as u32)
+        .filter(|&v| v > 0);
+    let lossless = codec.as_deref().is_some_and(is_lossless_codec);
+    let audio_info = codec.map(|c| {
+        serde_json::json!({
+            "codec": c.to_uppercase(),
+            "sampleRate": sample_rate,
+            "bitrateKbps": bitrate_kbps,
+            "lossless": lossless,
+        })
+    });
     Ok(
-        serde_json::json!({"position":engine.player.number("time-pos")?.unwrap_or(s.position),"duration":engine.player.number("duration")?.or(s.duration),"volume":engine.player.number("volume")?,"paused":s.paused,"ended":s.ended,"track":s.track,"entryId":s.entry_id,"loading":s.loading,"error":s.error,"repeat":s.repeat,"autoplay":s.autoplay,"mode":s.mode,"generation":s.generation,"historyRevision":s.history_revision}),
+        serde_json::json!({"position":engine.player.number("time-pos")?.unwrap_or(s.position),"duration":engine.player.number("duration")?.or(s.duration),"volume":engine.player.number("volume")?,"paused":s.paused,"ended":s.ended,"track":s.track,"entryId":s.entry_id,"loading":s.loading,"error":s.error,"repeat":s.repeat,"autoplay":s.autoplay,"mode":s.mode,"generation":s.generation,"historyRevision":s.history_revision,"audioInfo":audio_info}),
     )
 }
 #[tauri::command]
@@ -849,10 +991,15 @@ pub async fn open_local(app: tauri::AppHandle) -> Result<Option<String>, String>
         video: path.to_str().ok_or("Path tidak didukung")?.into(),
         audio: None,
     };
+    let file_name = file.file_name();
     let managed = lock(&app)?;
     let mut engine = managed.lock().map_err(|e| e.to_string())?;
     engine.state.generation += 1;
-    engine.state.track = None;
+    engine.state.track = Some(Track {
+        id: format!("local:{file_name}"),
+        title: file_name.clone(),
+        channel: Some("Audio Lokal".into()),
+    });
     engine.state.entry_id = None;
     engine.state.local = true;
     engine.state.paused = false;
@@ -866,7 +1013,7 @@ pub async fn open_local(app: tauri::AppHandle) -> Result<Option<String>, String>
     engine.state.consume_once = false;
     engine.state.preparing = None;
     load(&mut engine, &source, 0.0)?;
-    Ok(Some(file.file_name()))
+    Ok(Some(file_name))
 }
 
 async fn worker(app: tauri::AppHandle) {
@@ -879,6 +1026,7 @@ async fn worker(app: tauri::AppHandle) {
                 engine.state.position = position;
             }
             if !engine.state.recorded
+                && !engine.state.local
                 && !engine.state.paused
                 && !engine.state.loading
                 && engine.state.position > 0.0
@@ -1233,6 +1381,7 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(smtc::SmtcState::new(hwnd, app.handle().clone()));
     app.manage(Mutex::new(MiniWindowState {
         active: false,
+        was_maximized: true,
         previous_size: None,
         previous_pos: None,
     }));
@@ -1304,7 +1453,8 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     tray.build(app)?;
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_theme(Some(tauri::Theme::Dark));
-        let _ = window.set_background_color(Some(tauri::window::Color(15, 23, 41, 255)));
+        let _ = window.set_background_color(Some(tauri::window::Color(18, 19, 22, 255)));
+        let _ = window.maximize();
         let handle = app.handle().clone();
         window.on_window_event(move |event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
