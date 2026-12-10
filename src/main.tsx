@@ -27,6 +27,12 @@ import {
 } from "./UpdateDialog";
 import { LikedSongs } from "./LikedSongs";
 import { OfflineTracks } from "./OfflineTracks";
+import { KaraokeView } from "./KaraokeView";
+import { ChannelView, type ChannelTarget } from "./ChannelView";
+import { LocalFolder } from "./LocalFolder";
+import { SmartMixes } from "./SmartMixes";
+import { CommandPalette } from "./CommandPalette";
+import { DriveMode } from "./DriveMode";
 import { MiniPlayer } from "./MiniPlayer";
 import { SelaIcon } from "./SelaIcon";
 import { ToastHost, showToast } from "./toast";
@@ -38,6 +44,7 @@ import { initializeCrossfade } from "./crossfade";
 import { initializeLastSession } from "./lastSession";
 import { initializeKeyboardShortcuts } from "./shortcuts";
 import { initializeOfflineStore } from "./offlineStore";
+import { initializeAbLoop } from "./abLoop";
 
 initializeLyrics();
 initializeSleepTimer();
@@ -45,6 +52,7 @@ initializeCrossfade();
 initializeLastSession();
 initializeKeyboardShortcuts();
 initializeOfflineStore();
+initializeAbLoop();
 
 type Playlist = {
   id: number;
@@ -107,6 +115,11 @@ function App() {
   const [whatsNewOpen, setWhatsNewOpen] = useState(() => shouldShowWhatsNew());
   const [availableUpdate, setAvailableUpdate] =
     useState<UpdateCheckResult | null>(null);
+  const [karaokeOpen, setKaraokeOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [driveOpen, setDriveOpen] = useState(false);
+  const [channelTarget, setChannelTarget] = useState<ChannelTarget | null>(null);
+  const [previousPage, setPreviousPage] = useState("home");
   const [miniMode, setMiniMode] = useState(false);
   const [isDesktop, setIsDesktop] = useState(true);
   const [importOpen, setImportOpen] = useState(false);
@@ -142,7 +155,9 @@ function App() {
     [error, setError] = useState(""),
     [page, setPage] = useState("home"),
     [queueOpen, setQueueOpen] = useState(false),
-    [selected, setSelected] = useState<number | null>(null);
+    [selected, setSelected] = useState<number | null>(null),
+    [mobileRegion, setMobileRegion] = useState("Indonesia"),
+    [mobileCreateOpen, setMobileCreateOpen] = useState(false);
 
   async function refresh() {
     const lists = await invoke<Playlist[]>("playlists");
@@ -154,7 +169,24 @@ function App() {
     const changed = () => void refresh().catch((e) => setError(errorText(e)));
     changed();
     window.addEventListener("library-changed", changed);
-    return () => window.removeEventListener("library-changed", changed);
+    const syncRegion = (event?: Event) => {
+      const detail = (event as CustomEvent<string> | undefined)?.detail;
+      if (detail) {
+        setMobileRegion(detail);
+        return;
+      }
+      void invoke<{ regionLabel?: string }>("get_discovery_profile")
+        .then((p) => {
+          if (p.regionLabel) setMobileRegion(p.regionLabel);
+        })
+        .catch(() => {});
+    };
+    syncRegion();
+    window.addEventListener("region-changed", syncRegion);
+    return () => {
+      window.removeEventListener("library-changed", changed);
+      window.removeEventListener("region-changed", syncRegion);
+    };
   }, []);
 
   useEffect(() => {
@@ -162,10 +194,9 @@ function App() {
     const key = (event: KeyboardEvent) => {
       if (document.querySelector("dialog[open]")) return;
       if (event.key === "Escape") setQueueOpen(false);
-      if (event.ctrlKey && event.key.toLowerCase() === "k") {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        setPage("search");
-        requestAnimationFrame(() => document.getElementById("search")?.focus());
+        setPaletteOpen((v) => !v);
       }
     };
     window.addEventListener("keydown", key);
@@ -189,12 +220,42 @@ function App() {
       const detail = (event as CustomEvent<UpdateCheckResult>).detail;
       if (detail?.updateAvailable) setAvailableUpdate(detail);
     };
+    const openKaraoke = () => {
+      if (document.body.classList.contains("now-playing-open")) {
+        window.dispatchEvent(new Event("toggle-now-playing"));
+      }
+      setDriveOpen(false);
+      setKaraokeOpen(true);
+    };
+    const openDrive = () => {
+      if (document.body.classList.contains("now-playing-open")) {
+        window.dispatchEvent(new Event("toggle-now-playing"));
+      }
+      setKaraokeOpen(false);
+      setDriveOpen(true);
+    };
+    const openChannelPage = (event: Event) => {
+      const detail = (event as CustomEvent<ChannelTarget>).detail;
+      if (!detail?.name) return;
+      if (document.body.classList.contains("now-playing-open")) {
+        window.dispatchEvent(new Event("toggle-now-playing"));
+      }
+      setKaraokeOpen(false);
+      setChannelTarget(detail);
+      setPage((cur) => {
+        if (cur !== "channel") setPreviousPage(cur);
+        return "channel";
+      });
+    };
     window.addEventListener("open-playlist", open);
     window.addEventListener("open-sleep-timer", openSleep);
     window.addEventListener("open-sync-dialog", openSync);
     window.addEventListener("open-shortcuts-dialog", openShortcuts);
     window.addEventListener("open-whats-new", openWhatsNew);
     window.addEventListener("open-update-dialog", openUpdate);
+    window.addEventListener("open-karaoke", openKaraoke);
+    window.addEventListener("open-drive-mode", openDrive);
+    window.addEventListener("open-channel", openChannelPage);
     return () => {
       window.removeEventListener("open-playlist", open);
       window.removeEventListener("open-sleep-timer", openSleep);
@@ -202,6 +263,9 @@ function App() {
       window.removeEventListener("open-shortcuts-dialog", openShortcuts);
       window.removeEventListener("open-whats-new", openWhatsNew);
       window.removeEventListener("open-update-dialog", openUpdate);
+      window.removeEventListener("open-karaoke", openKaraoke);
+      window.removeEventListener("open-drive-mode", openDrive);
+      window.removeEventListener("open-channel", openChannelPage);
     };
   }, []);
 
@@ -222,6 +286,8 @@ function App() {
   useEffect(() => {
     const win = window as Window & { __selaHandleBack?: () => boolean };
     win.__selaHandleBack = () => {
+      if (driveOpen) { setDriveOpen(false); return true; }
+      if (paletteOpen) { setPaletteOpen(false); return true; }
       if (availableUpdate) { setAvailableUpdate(null); return true; }
       if (whatsNewOpen) { setWhatsNewOpen(false); return true; }
       if (shortcutsOpen) { setShortcutsOpen(false); return true; }
@@ -243,6 +309,11 @@ function App() {
         setQueueOpen(false);
         return true;
       }
+      if (page === "channel") {
+        setChannelTarget(null);
+        setPage(previousPage || "home");
+        return true;
+      }
       if (page === "library" && selected !== null) {
         setSelected(null);
         return true;
@@ -256,7 +327,7 @@ function App() {
     return () => {
       delete win.__selaHandleBack;
     };
-  }, [availableUpdate, whatsNewOpen, shortcutsOpen, syncOpen, sleepOpen, importOpen, eqOpen, settingsOpen, queueOpen, page, selected]);
+  }, [driveOpen, paletteOpen, availableUpdate, whatsNewOpen, shortcutsOpen, syncOpen, sleepOpen, importOpen, eqOpen, settingsOpen, queueOpen, page, selected]);
 
   function openPlaylist(id: number) {
     setSelected(id);
@@ -264,8 +335,19 @@ function App() {
   }
 
   function goToSearch() {
+    if (isDesktop) {
+      setPaletteOpen(true);
+    } else {
+      setPage("search");
+      requestAnimationFrame(() => document.getElementById("search")?.focus());
+    }
+  }
+
+  function openYoutubeSearch(query: string) {
     setPage("search");
-    requestAnimationFrame(() => document.getElementById("search")?.focus());
+    setTimeout(() => {
+      window.dispatchEvent(new CustomEvent("open-search-query", { detail: query }));
+    }, 40);
   }
 
   async function create(e: React.FormEvent) {
@@ -419,6 +501,38 @@ function App() {
                 </span>
                 <span className="sidebar-playlist-name">{tr("Unduhan Offline")}</span>
               </button>
+              <button
+                title={tr("Mix Pintar")}
+                onClick={() => {
+                  setSelected(null);
+                  setPage("smartmix");
+                }}
+                aria-current={page === "smartmix" ? "page" : undefined}
+              >
+                <span className="sidebar-playlist-dot sidebar-pin-mix" aria-hidden="true">
+                  <svg viewBox="0 0 24 24">
+                    <path d="M12 3l1.6 3.8L17.5 8.5l-3.9 1.6L12 14l-1.6-3.9-3.9-1.6 3.9-1.7L12 3Z" />
+                  </svg>
+                </span>
+                <span className="sidebar-playlist-name">{tr("Mix Pintar")}</span>
+              </button>
+              {isDesktop && (
+                <button
+                  title={tr("Folder Musik Lokal")}
+                  onClick={() => {
+                    setSelected(null);
+                    setPage("local");
+                  }}
+                  aria-current={page === "local" ? "page" : undefined}
+                >
+                  <span className="sidebar-playlist-dot sidebar-pin-local" aria-hidden="true">
+                    <svg viewBox="0 0 24 24">
+                      <path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7Z" />
+                    </svg>
+                  </span>
+                  <span className="sidebar-playlist-name">{tr("Folder Lokal")}</span>
+                </button>
+              )}
               {items.map((p) => (
                 <button
                   key={p.id}
@@ -463,20 +577,42 @@ function App() {
         <main>
           <header className="mobile-header">
             <div className="mobile-brand">
-              <SelaIcon size={26} />
-              <strong>Sela</strong>
+              <span className="mobile-brand-badge">
+                <SelaIcon size={24} />
+              </span>
+              <div className="mobile-brand-copy">
+                <strong>Sela</strong>
+                <span>{mobileRegion}</span>
+              </div>
             </div>
             <div className="header-actions">
               <Discord controlsOnly />
               <button
+                type="button"
+                className="mobile-header-icon"
+                aria-label={tr("Segarkan Home")}
+                title={tr("Segarkan Home")}
+                onClick={() => {
+                  window.dispatchEvent(new Event("sela-refresh-home"));
+                  void refresh().catch(() => {});
+                }}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                  <path d="M21 3v6h-6" />
+                </svg>
+              </button>
+              <button
                 className="settings-open"
+                aria-label={tr("Pengaturan")}
+                title={tr("Pengaturan")}
                 onClick={() => setSettingsOpen(true)}
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <circle cx="12" cy="12" r="3" />
                   <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.79 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
                 </svg>
-                {tr("Pengaturan")}
+                <span className="settings-open-label">{tr("Pengaturan")}</span>
               </button>
             </div>
           </header>
@@ -491,6 +627,17 @@ function App() {
           {page === "community" && <CommunityPlaylists />}
           {page === "liked" && <LikedSongs />}
           {page === "offline" && <OfflineTracks />}
+          {page === "smartmix" && <SmartMixes />}
+          {page === "local" && isDesktop && <LocalFolder />}
+          {page === "channel" && channelTarget && (
+            <ChannelView
+              target={channelTarget}
+              onBack={() => {
+                setChannelTarget(null);
+                setPage(previousPage || "home");
+              }}
+            />
+          )}
 
           <div hidden={page !== "library"}>
             {error && <p role="alert">{error}</p>}
@@ -517,8 +664,30 @@ function App() {
               </>
             ) : (
               <>
-                <div className="library-header">
-                  <h2>{tr("Playlist saya")}</h2>
+                <div
+                  className={
+                    mobileCreateOpen
+                      ? "library-header is-mobile-create-open"
+                      : "library-header"
+                  }
+                >
+                  <div className="library-title-row">
+                    <div>
+                      <h2>{tr("Playlist saya")}</h2>
+                      <p className="library-subtitle">
+                        {tr("Tersimpan di perangkat ini · {count} playlist", {
+                          count: items.length,
+                        })}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="mobile-new-playlist-btn"
+                      onClick={() => setMobileCreateOpen((v) => !v)}
+                    >
+                      {mobileCreateOpen ? tr("Tutup") : `+ ${tr("Baru")}`}
+                    </button>
+                  </div>
                   <div className="library-header-tools">
                     <form className="library-create-form" onSubmit={create}>
                       <label htmlFor="name">{tr("Nama playlist")}</label>
@@ -623,6 +792,30 @@ function App() {
                       <small>{tr("Putar audio tersimpan tanpa internet")}</small>
                     </span>
                   </button>
+                  <button
+                    type="button"
+                    className="special-shortcut-card special-shortcut-mix"
+                    onClick={() => setPage("smartmix")}
+                  >
+                    <span className="special-shortcut-icon" aria-hidden="true">✦</span>
+                    <span>
+                      <strong>{tr("Mix Pintar")}</strong>
+                      <small>{tr("Top 25 & mix suasana hati otomatis")}</small>
+                    </span>
+                  </button>
+                  {isDesktop && (
+                    <button
+                      type="button"
+                      className="special-shortcut-card special-shortcut-local"
+                      onClick={() => setPage("local")}
+                    >
+                      <span className="special-shortcut-icon" aria-hidden="true">♪</span>
+                      <span>
+                        <strong>{tr("Folder Lokal")}</strong>
+                        <small>{tr("Koleksi FLAC, WAV & MP3 lokal")}</small>
+                      </span>
+                    </button>
+                  )}
                 </div>
 
                 {!items.length && (
@@ -658,12 +851,15 @@ function App() {
                             </svg>
                           )}
                         </span>
-                        <h3>{p.name}</h3>
-                        <span>
-                          {p.track_count
-                            ? tr("{count} lagu", { count: p.track_count })
-                            : tr("Buka playlist")}
+                        <span className="playlist-card-copy">
+                          <h3>{p.name}</h3>
+                          <span>
+                            {p.track_count
+                              ? tr("{count} lagu", { count: p.track_count })
+                              : tr("Buka playlist")}
+                          </span>
                         </span>
+                        <span className="playlist-card-chevron" aria-hidden="true">›</span>
                       </button>
                       <div className="playlist-card-actions">
                         <RenamePlaylist
@@ -698,10 +894,27 @@ function App() {
         queueOpen={queueOpen}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenEqualizer={isDesktop ? () => setEqOpen(true) : undefined}
+        onOpenKaraoke={isDesktop ? () => setKaraokeOpen(true) : undefined}
         onOpenSleepTimer={() => setSleepOpen(true)}
         onToggleMiniPlayer={
           isDesktop ? () => void toggleMiniPlayer(true) : undefined
         }
+      />
+      {isDesktop && (
+        <KaraokeView
+          open={karaokeOpen}
+          onClose={() => setKaraokeOpen(false)}
+        />
+      )}
+      <DriveMode open={driveOpen} onClose={() => setDriveOpen(false)} />
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        isDesktop={isDesktop}
+        playlists={items}
+        onOpenPlaylist={(id) => openPlaylist(id)}
+        onNavigate={(next) => setPage(next)}
+        onOpenYoutubeSearch={(q) => openYoutubeSearch(q)}
       />
       {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
       {eqOpen && <EqualizerDialog onClose={() => setEqOpen(false)} />}

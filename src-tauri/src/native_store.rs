@@ -2,7 +2,7 @@ use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
 pub fn initialize(db: &Connection) -> rusqlite::Result<()> {
-    db.execute_batch("CREATE TABLE IF NOT EXISTS playback_options(id INTEGER PRIMARY KEY CHECK(id=1),repeat TEXT NOT NULL DEFAULT 'off',autoplay INTEGER NOT NULL DEFAULT 0); INSERT OR IGNORE INTO playback_options(id) VALUES(1);")
+    db.execute_batch("CREATE TABLE IF NOT EXISTS playback_options(id INTEGER PRIMARY KEY CHECK(id=1),repeat TEXT NOT NULL DEFAULT 'off',autoplay INTEGER NOT NULL DEFAULT 1); INSERT OR IGNORE INTO playback_options(id) VALUES(1);")
 }
 
 pub fn request(db: &Connection, request: Value) -> Result<Value, String> {

@@ -87,11 +87,16 @@ async function runCrossfadeOutAndAdvance(secs: number) {
     return;
   }
 
-  // Smooth fade-in on the incoming track
+  // Smooth fade-in on the incoming track (wait until track stops loading so mobile never stutters)
   const fadeInMs = Math.max(500, Math.min(secs * 1000 * 0.55, 3500));
   const inSteps = Math.max(6, Math.round(fadeInMs / 150));
   let step = 0;
+  let waited = 0;
   fadeInTimer = setInterval(() => {
+    if (playback.loading || playback.state?.loading) {
+      waited += 1;
+      if (waited < 40) return;
+    }
     step += 1;
     const ratio = Math.min(1, step / inSteps);
     const vol = Math.min(targetVolume, Math.max(5, Math.round(targetVolume * Math.pow(ratio, 0.85))));

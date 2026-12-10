@@ -68,6 +68,8 @@ pub fn is_trusted_url(url: &str) -> bool {
             | "release-assets.githubusercontent.com"
             | "github-releases.githubusercontent.com"
             | "selamusic.rifaldi.my.id"
+            | "www.youtube.com"
+            | "music.youtube.com"
     )
 }
 
@@ -140,16 +142,14 @@ pub async fn check_app_update(app: tauri::AppHandle) -> Result<UpdateCheckResult
     let current_tuple = parse_semver(&current_version).unwrap_or((0, 0, 0));
     let for_android = cfg!(target_os = "android");
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .user_agent(format!("SelaMusicPlayer/{current_version}"))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = crate::http_client();
+    let ua = format!("SelaMusicPlayer/{current_version}");
 
     // Primary source: GitHub Releases API for muhammadrifaldi65/sela_music_player
     let gh_url = format!("https://api.github.com/repos/{GITHUB_REPO}/releases/latest");
     if let Ok(resp) = client
         .get(&gh_url)
+        .header("User-Agent", &ua)
         .header("Accept", "application/vnd.github+json")
         .send()
         .await

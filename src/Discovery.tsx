@@ -7,6 +7,7 @@ import { useGenreDiscovery } from "./GenreDiscovery";
 import { CommunityPlaylists } from "./CommunityPlaylists";
 import { Replay } from "./Replay";
 import { useOfflineIds } from "./offlineStore";
+import { openChannel } from "./ChannelView";
 import { showToast } from "./toast";
 type HomeShelf = { id: string; title: string; items: Track[]; error?: string };
 const categories = [
@@ -40,6 +41,16 @@ export function Home() {
   const reportLoading = useCallback((loading: boolean) => {
     refreshing.current = loading;
     setBusy(loading);
+  }, []);
+  useEffect(() => {
+    const onRefresh = () => {
+      if (refreshing.current) return;
+      refreshing.current = true;
+      setBusy(true);
+      setGeneration((value) => value + 1);
+    };
+    window.addEventListener("sela-refresh-home", onRefresh);
+    return () => window.removeEventListener("sela-refresh-home", onRefresh);
   }, []);
   return (
     <div className="home-root">
@@ -244,6 +255,16 @@ function HomeContent({
                 onChange={(event) => {
                   const code = event.target.value;
                   setNotice("");
+                  const chosen = recommendations.profile?.regions.find(
+                    (r) => r.code === code,
+                  );
+                  if (chosen) {
+                    window.dispatchEvent(
+                      new CustomEvent("region-changed", {
+                        detail: locale === "en" ? chosen.label_en : chosen.label,
+                      }),
+                    );
+                  }
                   void recommendations
                     .changeRegion(code)
                     .then(() => load(code))
@@ -495,7 +516,18 @@ function HomeContent({
                           </span>
                         )}
                       </strong>
-                      <p title={t.channel ?? undefined}>{t.channel}</p>
+                      {t.channel ? (
+                        <button
+                          type="button"
+                          className="card-channel-link"
+                          title={t.channel}
+                          onClick={() => openChannel(t.channel, t.id)}
+                        >
+                          {t.channel}
+                        </button>
+                      ) : (
+                        <p />
+                      )}
                     </div>
                     <div className="home-track-actions">
                       <button
@@ -636,6 +668,17 @@ function HomeContent({
                         >
                           {tr("Kurangi lagu seperti ini")}
                         </button>
+                        {t.channel && (
+                          <button
+                            onClick={(event) => {
+                              const menu = event.currentTarget.closest("details");
+                              if (menu) menu.open = false;
+                              openChannel(t.channel, t.id);
+                            }}
+                          >
+                            {tr("Lihat channel uploader")}
+                          </button>
+                        )}
                         <button
                           onClick={async (event) => {
                             const menu = event.currentTarget.closest("details");
@@ -843,15 +886,35 @@ export function History() {
     };
   }, []);
   const groups = new Map<string, Listen[]>();
+  const nowDate = new Date();
+  const todayKey = nowDate.toDateString();
+  const yesterdayKey = new Date(nowDate.getTime() - 86400000).toDateString();
   for (const row of rows) {
-    const date = new Date(row.played_at * 1000).toLocaleDateString(
-      locale === "id" ? "id-ID" : "en-US",
-      { weekday: "long", day: "numeric", month: "long", year: "numeric" },
-    );
+    const rowDate = new Date(row.played_at * 1000);
+    const key = rowDate.toDateString();
+    const date =
+      key === todayKey
+        ? tr("Hari ini")
+        : key === yesterdayKey
+          ? tr("Kemarin")
+          : rowDate.toLocaleDateString(
+              locale === "id" ? "id-ID" : "en-US",
+              { weekday: "long", day: "numeric", month: "long", year: "numeric" },
+            );
     const group = groups.get(date) ?? [];
     group.push(row);
     groups.set(date, group);
   }
+  const formatRelative = (playedAt: number, isFirstToday: boolean) => {
+    const diffMins = Math.max(0, Math.floor((Date.now() / 1000 - playedAt) / 60));
+    if (isFirstToday && diffMins < 5) return tr("Sekarang");
+    if (diffMins < 60) return `${diffMins}m`;
+    if (diffMins < 24 * 60) return `${Math.floor(diffMins / 60)}j`;
+    return new Date(playedAt * 1000).toLocaleTimeString(
+      locale === "id" ? "id-ID" : "en-US",
+      { hour: "2-digit", minute: "2-digit" },
+    );
+  };
   return (
     <section className="history-view">
       <div className="history-header-row">
@@ -891,8 +954,18 @@ export function History() {
           {[...groups].map(([date, items]) => (
             <section className="history-group" key={date}>
               <h3>{date}</h3>
-              {items.map((row) => (
-                <article className="history-row" key={row.id}>
+              {items.map((row, idx) => (
+                <article
+                  className="history-row"
+                  key={row.id}
+                  onClick={() =>
+                    void playTrack({
+                      id: row.video_id,
+                      title: row.title,
+                      channel: row.artist,
+                    }).catch((e) => setError(errorText(e)))
+                  }
+                >
                   <img
                     src={`https://i.ytimg.com/vi/${row.video_id}/mqdefault.jpg`}
                     alt=""
@@ -900,21 +973,28 @@ export function History() {
                   <div>
                     <strong>{row.title}</strong>
                     <p>
-                      {row.artist} ·{" "}
-                      {new Date(row.played_at * 1000).toLocaleTimeString(
-                        locale === "id" ? "id-ID" : "en-US",
-                        { hour: "2-digit", minute: "2-digit" },
-                      )}
+                      {row.artist}
+                      <span className="history-desktop-time">
+                        {" · "}
+                        {new Date(row.played_at * 1000).toLocaleTimeString(
+                          locale === "id" ? "id-ID" : "en-US",
+                          { hour: "2-digit", minute: "2-digit" },
+                        )}
+                      </span>
                     </p>
                   </div>
+                  <span className="history-mobile-time">
+                    {formatRelative(row.played_at, date === tr("Hari ini") && idx === 0)}
+                  </span>
                   <button
-                    onClick={() =>
+                    onClick={(event) => {
+                      event.stopPropagation();
                       void playTrack({
                         id: row.video_id,
                         title: row.title,
                         channel: row.artist,
-                      }).catch((e) => setError(errorText(e)))
-                    }
+                      }).catch((e) => setError(errorText(e)));
+                    }}
                   >
                     {tr("Putar ulang")}
                   </button>

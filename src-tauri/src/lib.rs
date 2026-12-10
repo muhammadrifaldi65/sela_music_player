@@ -1,5 +1,7 @@
 #[cfg(not(target_os = "android"))]
 mod audio_fx;
+mod backup;
+mod channel;
 mod community;
 #[cfg(not(target_os = "android"))]
 mod data_management;
@@ -13,7 +15,10 @@ mod extractor;
 mod history;
 mod home;
 mod library;
+#[cfg(not(target_os = "android"))]
+mod local_library;
 mod lyrics;
+mod lyrics_translate;
 #[cfg(target_os = "android")]
 mod mobile;
 #[cfg(any(target_os = "android", test))]
@@ -28,6 +33,7 @@ mod recommendations;
 #[cfg(not(target_os = "android"))]
 mod scrobbling;
 mod settings;
+mod smart_mix;
 #[cfg(not(target_os = "android"))]
 mod smtc;
 mod sync;
@@ -42,8 +48,21 @@ use desktop::*;
 use mobile::*;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use tauri::Manager;
+
+static HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+
+pub(crate) fn http_client() -> &'static reqwest::Client {
+    HTTP_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(12))
+            .pool_max_idle_per_host(6)
+            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    })
+}
 
 struct Store(Arc<Mutex<Connection>>);
 #[derive(Serialize, Deserialize)]
@@ -503,11 +522,7 @@ async fn fetch_artwork_data_url(video_id: String) -> Result<String, String> {
     if !offline::valid_id(&video_id) {
         return Err("ID video tidak valid.".into());
     }
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .user_agent("Mozilla/5.0")
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = http_client();
     for variant in ["maxresdefault.jpg", "sddefault.jpg", "hqdefault.jpg"] {
         let url = format!("https://i.ytimg.com/vi/{video_id}/{variant}");
         if let Ok(resp) = client.get(&url).send().await {
@@ -521,6 +536,30 @@ async fn fetch_artwork_data_url(video_id: String) -> Result<String, String> {
         }
     }
     Err("Cover lagu tidak ditemukan.".into())
+}
+
+#[tauri::command]
+async fn play_tracks_now(
+    mut tracks: Vec<library::Track>,
+    shuffle: Option<bool>,
+    store: tauri::State<'_, Store>,
+    app: tauri::AppHandle,
+) -> Result<Vec<library::Entry>, String> {
+    if tracks.is_empty() {
+        return Err("Daftar lagu kosong.".into());
+    }
+    if tracks.len() > 200 {
+        tracks.truncate(200);
+    }
+    if shuffle.unwrap_or(false) {
+        shuffle_tracks(&mut tracks);
+    }
+    let entries = {
+        let mut db = store.0.lock().map_err(|e| e.to_string())?;
+        queue::replace_with_tracks(&mut db, &tracks)?
+    };
+    sync_queue(&app, &store).await?;
+    Ok(entries)
 }
 
 #[tauri::command]
@@ -550,14 +589,29 @@ pub fn run() {
         let dir = app.path().app_data_dir()?;
         std::fs::create_dir_all(&dir)?;
         let db = Connection::open(dir.join("sela.sqlite"))?;
-        db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL);")?;
+        db.execute_batch(
+            "PRAGMA foreign_keys=ON;
+             PRAGMA journal_mode=WAL;
+             PRAGMA synchronous=NORMAL;
+             PRAGMA temp_store=MEMORY;
+             PRAGMA cache_size=-8000;
+             CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL);",
+        )?;
         library::initialize(&db)?;
         queue::initialize(&db)?;
         history::initialize(&db)?;
         preferences::initialize(&db)?;
         discovery::initialize(&db)?;
         offline::initialize(&db)?;
+        #[cfg(not(target_os = "android"))]
+        local_library::initialize(&db)?;
         settings::initialize(&db)?;
+        let _ = db.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_history_played_at ON history(played_at DESC, id DESC);
+             CREATE INDEX IF NOT EXISTS idx_history_video_id ON history(video_id);
+             CREATE INDEX IF NOT EXISTS idx_playlist_entries_order ON playlist_entries(playlist_id, position, id);",
+        );
+        backup::maybe_auto_backup(&db, &dir);
         app.manage(settings::SettingsState(Mutex::new(settings::read_settings(&db)?)));
         #[cfg(not(target_os = "android"))]
         scrobbling::initialize(&db)?;
@@ -620,6 +674,10 @@ pub fn run() {
         remove_offline_track,
         clear_all_offline_tracks,
         play_offline_tracks,
+        play_tracks_now,
+        channel::inspect_channel,
+        smart_mix::smart_mixes,
+        lyrics_translate::translate_lyric_lines,
         fetch_artwork_data_url,
         share_file,
         sync::sync_start_host,
@@ -663,7 +721,15 @@ pub fn run() {
         data_management::import_playlists,
         data_management::delete_listening_history,
         updater::download_and_install_update,
-        updater::open_external_url
+        updater::open_external_url,
+        local_library::scan_local_library,
+        local_library::pick_local_folder,
+        local_library::remove_local_folder,
+        play_local_file,
+        play_local_queue,
+        backup::list_auto_backups,
+        backup::create_backup_now,
+        backup::restore_auto_backup
     ]);
     #[cfg(target_os = "android")]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -716,6 +782,10 @@ pub fn run() {
         remove_offline_track,
         clear_all_offline_tracks,
         play_offline_tracks,
+        play_tracks_now,
+        channel::inspect_channel,
+        smart_mix::smart_mixes,
+        lyrics_translate::translate_lyric_lines,
         fetch_artwork_data_url,
         share_file,
         sync::sync_start_host,
@@ -740,7 +810,10 @@ pub fn run() {
         settings::get_app_settings,
         settings::save_app_settings,
         set_mobile_audio_quality,
-        open_external_url
+        open_external_url,
+        backup::list_auto_backups,
+        backup::create_backup_now,
+        backup::restore_auto_backup
     ]);
     builder
         .run(tauri::generate_context!())

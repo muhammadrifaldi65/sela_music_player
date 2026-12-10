@@ -51,6 +51,15 @@ export function Settings({ onClose }: { onClose: () => void }) {
     [metrics, setMetrics] = useState<{ bytes: number; files: number } | null>(
       null,
     ),
+    [backups, setBackups] = useState<
+      {
+        filename: string;
+        createdAt: number;
+        sizeBytes: number;
+        playlists: number;
+        likedTracks: number;
+      }[]
+    >([]),
     [apiKey, setApiKey] = useState(""),
     [apiSecret, setApiSecret] = useState(""),
     [audioQuality, setAudioQuality] = useState<"saver" | "standard" | "highest">(
@@ -126,6 +135,28 @@ export function Settings({ onClose }: { onClose: () => void }) {
             "cache_metrics",
           );
           if (alive) setMetrics(state);
+          const list = await invoke<
+            {
+              filename: string;
+              createdAt: number;
+              sizeBytes: number;
+              playlists: number;
+              likedTracks: number;
+            }[]
+          >("list_auto_backups").catch(() => []);
+          if (alive) setBackups(list);
+        }
+        if (!desktop && category === "Umum") {
+          const list = await invoke<
+            {
+              filename: string;
+              createdAt: number;
+              sizeBytes: number;
+              playlists: number;
+              likedTracks: number;
+            }[]
+          >("list_auto_backups").catch(() => []);
+          if (alive) setBackups(list);
         }
       } catch (e) {
         if (alive) setError(errorText(e));
@@ -318,6 +349,70 @@ export function Settings({ onClose }: { onClose: () => void }) {
                       {t("Buka Sinkronisasi Wi-Fi")}
                     </button>,
                     "Pindahkan playlist, lagu disukai, dan selera musik lewat Wi-Fi lokal atau QR tanpa akun cloud.",
+                  )}
+                  {!desktop && (
+                    <div className="backup-box">
+                      <h4>{t("Cadangan Otomatis")}</h4>
+                      <p className="backup-help">
+                        {t("Sela mencadangkan playlist & lagu disukai otomatis setiap 24 jam (maks. 3 cadangan).")}
+                      </p>
+                      <div className="settings-actions">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void run(async () => {
+                              await invoke("create_backup_now");
+                              const list = await invoke<typeof backups>("list_auto_backups");
+                              setBackups(list);
+                              setNotice(t("Cadangan baru berhasil dibuat."));
+                            })
+                          }
+                        >
+                          {t("Buat cadangan sekarang")}
+                        </button>
+                      </div>
+                      {backups.length > 0 && (
+                        <ul className="backup-list">
+                          {backups.map((b) => (
+                            <li key={b.filename} className="backup-row">
+                              <span>
+                                <strong>
+                                  {new Date(b.createdAt * 1000).toLocaleString()}
+                                </strong>
+                                <small>
+                                  {t("{playlists} playlist · {liked} disukai", {
+                                    playlists: b.playlists,
+                                    liked: b.likedTracks,
+                                  })}
+                                </small>
+                              </span>
+                              <button
+                                type="button"
+                                className="secondary-action-btn"
+                                onClick={() =>
+                                  void run(async () => {
+                                    const res = await invoke<{
+                                      playlistsAdded: number;
+                                      tracksAdded: number;
+                                      feedbackMerged: number;
+                                    }>("restore_auto_backup", { filename: b.filename });
+                                    window.dispatchEvent(new Event("library-changed"));
+                                    setNotice(
+                                      t("Dipulihkan: +{playlists} playlist, +{tracks} lagu.", {
+                                        playlists: res.playlistsAdded,
+                                        tracks: res.tracksAdded,
+                                      }),
+                                    );
+                                  })
+                                }
+                              >
+                                {t("Pulihkan")}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
                   )}
                   <button
                     onClick={() =>
@@ -851,6 +946,66 @@ export function Settings({ onClose }: { onClose: () => void }) {
                       />
                     </label>
                   </div>
+                  <h4>{t("Cadangan Otomatis")}</h4>
+                  <p className="backup-help">
+                    {t("Sela mencadangkan playlist & lagu disukai otomatis setiap 24 jam (maks. 3 cadangan).")}
+                  </p>
+                  <div className="settings-actions">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void run(async () => {
+                          await invoke("create_backup_now");
+                          const list = await invoke<typeof backups>("list_auto_backups");
+                          setBackups(list);
+                          setNotice(t("Cadangan baru berhasil dibuat."));
+                        })
+                      }
+                    >
+                      {t("Buat cadangan sekarang")}
+                    </button>
+                  </div>
+                  {backups.length > 0 && (
+                    <ul className="backup-list">
+                      {backups.map((b) => (
+                        <li key={b.filename} className="backup-row">
+                          <span>
+                            <strong>
+                              {new Date(b.createdAt * 1000).toLocaleString()}
+                            </strong>
+                            <small>
+                              {t("{playlists} playlist · {liked} disukai", {
+                                playlists: b.playlists,
+                                liked: b.likedTracks,
+                              })}
+                            </small>
+                          </span>
+                          <button
+                            type="button"
+                            className="secondary-action-btn"
+                            onClick={() =>
+                              void run(async () => {
+                                const res = await invoke<{
+                                  playlistsAdded: number;
+                                  tracksAdded: number;
+                                  feedbackMerged: number;
+                                }>("restore_auto_backup", { filename: b.filename });
+                                window.dispatchEvent(new Event("library-changed"));
+                                setNotice(
+                                  t("Dipulihkan: +{playlists} playlist, +{tracks} lagu.", {
+                                    playlists: res.playlistsAdded,
+                                    tracks: res.tracksAdded,
+                                  }),
+                                );
+                              })
+                            }
+                          >
+                            {t("Pulihkan")}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   <h4>{t("Riwayat")}</h4>
                   <button
                     onClick={() => {
@@ -927,7 +1082,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
                         );
                       }}
                     >
-                      {t("Yang baru di v0.2.0")}
+                      {t("Yang baru di v0.3.0")}
                     </button>
                     {desktop && (
                       <button

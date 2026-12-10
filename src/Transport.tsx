@@ -32,12 +32,14 @@ export function Transport({
   queueOpen = false,
   onOpenSettings,
   onOpenEqualizer,
+  onOpenKaraoke,
   onOpenSleepTimer,
   onToggleMiniPlayer,
 }: {
   queueOpen?: boolean;
   onOpenSettings?: () => void;
   onOpenEqualizer?: () => void;
+  onOpenKaraoke?: () => void;
   onOpenSleepTimer?: () => void;
   onToggleMiniPlayer?: () => void;
 }) {
@@ -109,7 +111,20 @@ export function Transport({
     let active = true,
       pending = false;
     let queueRevision = 0,
-      historyRevision: number | undefined;
+      historyRevision: number | undefined,
+      lastTrackId: string | null = null;
+    let pollTimer: ReturnType<typeof setTimeout> | null = null;
+    let nextDelay = 500;
+
+    const schedulePoll = (delay: number) => {
+      if (!active || document.hidden) return;
+      if (pollTimer !== null) clearTimeout(pollTimer);
+      pollTimer = setTimeout(() => {
+        pollTimer = null;
+        void poll();
+      }, delay);
+    };
+
     const changed = () => {
       const request = ++queueRevision;
       render((n) => n + 1);
@@ -120,12 +135,13 @@ export function Transport({
         .catch((e) => {
           if (active && request === queueRevision) setError(errorText(e));
         });
+      schedulePoll(80);
     };
     changed();
     window.addEventListener("playback-changed", changed);
     window.addEventListener("queue-changed", changed);
     const poll = async () => {
-      if (pending) return;
+      if (pending || !active || document.hidden) return;
       pending = true;
       const writer = volumeWriter.current!;
       const revision = writer.revision;
@@ -136,6 +152,7 @@ export function Transport({
       const optionsBusy = optionPending.current;
       try {
         const next = await invoke<PlaybackState>("playback_state");
+        nextDelay = !next.paused || next.loading ? 500 : 1500;
         if (
           !active ||
           requesting ||
@@ -173,17 +190,20 @@ export function Transport({
           !playback.requesting &&
           selectionRevision === playback.revision
         ) {
+          const nextTrackId = next.track?.id ?? null;
           const changedEntry =
             (playback.current?.entry_id ?? null) !== (next.entryId ?? null);
+          const changedTrack = lastTrackId !== nextTrackId;
           const changedLoading = playback.loading !== !!next.loading;
           const changedMode = !!next.mode && playback.mode !== next.mode;
+          lastTrackId = nextTrackId;
           playback.current =
             next.track && next.entryId != null
               ? { entry_id: next.entryId, track: next.track }
               : null;
           playback.loading = !!next.loading;
           if (next.mode) playback.mode = next.mode;
-          if (changedEntry || changedLoading || changedMode)
+          if (changedEntry || changedTrack || changedLoading || changedMode)
             window.dispatchEvent(new Event("playback-changed"));
           if (changedEntry) {
             if (next.historyRevision === undefined)
@@ -197,13 +217,25 @@ export function Transport({
           setError(errorText(e));
       } finally {
         pending = false;
+        schedulePoll(nextDelay);
       }
     };
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (pollTimer !== null) {
+          clearTimeout(pollTimer);
+          pollTimer = null;
+        }
+      } else {
+        void poll();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     void poll();
-    const timer = setInterval(() => void poll(), 500);
     return () => {
       active = false;
-      clearInterval(timer);
+      if (pollTimer !== null) clearTimeout(pollTimer);
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("playback-changed", changed);
       window.removeEventListener("queue-changed", changed);
     };
@@ -650,6 +682,31 @@ export function Transport({
         </button>
 
         <div className="topbar-utilities">
+          {onOpenKaraoke && (
+            <button
+              className="icon-button karaoke-icon-btn"
+              aria-label={tr("Layar Video Karaoke")}
+              title={tr("Layar Video Karaoke")}
+              disabled={!current}
+              onClick={onOpenKaraoke}
+            >
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.85"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="2.5" y="4.5" width="19" height="13" rx="2.5" />
+                <path d="M8 20.5h8M12 17.5v3" />
+                <path d="m10.5 9.2 4 2.3-4 2.3V9.2Z" fill="currentColor" stroke="none" />
+              </svg>
+            </button>
+          )}
           {onOpenSleepTimer && (
             <button
               className={`icon-button sleep-icon-btn ${sleepTimer.mode !== "off" ? "has-timer" : ""}`}

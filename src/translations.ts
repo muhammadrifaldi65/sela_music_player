@@ -643,6 +643,139 @@ export const english: Record<string, string> = {
   "Update Sekarang": "Update Now",
   "Unduh Update APK": "Download APK Update",
   "Unduh Pembaruan": "Download Update",
+  "Tersimpan di perangkat ini · {count} playlist":
+    "Saved on this device · {count} playlists",
+  "Baru": "New",
+  "Hari ini": "Today",
+  "Kemarin": "Yesterday",
+  "Sekarang": "Now",
+  "Mode Karaoke": "Karaoke Mode",
+  "Layar Besar": "Theater Video",
+  "Layar Video Karaoke": "Karaoke Video Screen",
+  "Menyiapkan video layar besar…": "Preparing full-screen video…",
+  "Kurangi Vokal": "Vocal Remover",
+  "Kurangi Vokal (Mode Karaoke)": "Vocal Remover (Karaoke Mode)",
+  "Meredam vokal utama di kanal tengah secara real-time agar instrumen lebih menonjol.":
+    "Attenuates center-channel lead vocals in real time so instrumentals stand out.",
+  "Transpose nada": "Transpose pitch",
+  "Transpose nada (Semitone)": "Pitch Transpose (Semitones)",
+  "Turunkan nada": "Lower pitch",
+  "Naikkan nada": "Raise pitch",
+  "Reset nada ke 0": "Reset pitch to 0",
+  "Nada": "Key",
+  "Hapus A-B Loop": "Clear A-B Loop",
+  "Tandai awal loop (A)": "Mark loop start (A)",
+  "Tandai akhir loop (B)": "Mark loop end (B)",
+  "Terjemahan / Romaji": "Translate / Romaji",
+  "Menerjemahkan…": "Translating…",
+  "Perkecil teks": "Smaller text",
+  "Perbesar teks": "Larger text",
+  "Keluar Layar Penuh": "Exit Fullscreen",
+  "Layar Penuh (F11)": "Fullscreen (F11)",
+  "Tutup Karaoke": "Close Karaoke",
+  "Channel Uploader": "Uploader Channel",
+  "Lihat channel uploader": "View uploader channel",
+  "Channel": "Channel",
+  "Memuat lagu dari channel…": "Loading songs from channel…",
+  "{count} lagu ditemukan": "{count} songs found",
+  "Buka di YouTube": "Open on YouTube",
+  "Belum ada lagu yang dapat dimuat dari channel ini.":
+    "No songs could be loaded from this channel.",
+  "Folder Musik Lokal": "Local Music Folder",
+  "Folder Lokal": "Local Folder",
+  "Perpustakaan Lossless & Lokal": "Lossless & Local Library",
+  "{count} file audio ({lossless} Lossless) · {size}":
+    "{count} audio files ({lossless} Lossless) · {size}",
+  "Tambah folder musik": "Add music folder",
+  "Pindai ulang": "Rescan",
+  "Hapus folder": "Remove folder",
+  "Folder ditambahkan ({count} file audio).":
+    "Folder added ({count} audio files).",
+  "Folder dihapus dari daftar.": "Folder removed from library.",
+  "Cari file FLAC, WAV, MP3…": "Search FLAC, WAV, MP3 files…",
+  "Lossless saja": "Lossless only",
+  "Memindai folder musik lokal…": "Scanning local music folders…",
+  "Tambahkan folder musik dari komputermu (FLAC, WAV, ALAC, MP3, M4A) untuk memutar koleksi lokal tanpa internet.":
+    "Add a music folder from your computer (FLAC, WAV, ALAC, MP3, M4A) to play your local Lossless collection offline.",
+  "Tidak ada file audio yang cocok.": "No matching audio files.",
+  "Koleksi FLAC, WAV & MP3 lokal": "Local FLAC, WAV & MP3 library",
+  "Mix Pintar": "Smart Mixes",
+  "Mix Pintar Otomatis": "Automatic Smart Mix",
+  "Kembali ke Mix Pintar": "Back to Smart Mixes",
+  "Diracik otomatis dari riwayatmu": "Auto-crafted from your listening history",
+  "Koleksi pintar yang diperbarui otomatis sesuai lagu yang paling sering kamu putar dan suasana hatimu.":
+    "Smart collections automatically refreshed from your most played songs and moods.",
+  "Meracik Mix Pintar…": "Crafting Smart Mixes…",
+  "Putar beberapa lagu dulu supaya Sela bisa meracik Top 25 dan Mix suasana hatimu secara otomatis.":
+    "Play a few songs first so Sela can automatically craft your Top 25 and mood mixes.",
+  "Top 25 & mix suasana hati otomatis": "Automatic Top 25 & mood mixes",
+  "Top 25 Paling Sering Diputar": "Top 25 Most Played",
+  "Rotasi Minggu Ini": "This Week's Rotation",
+  "Mix Santai & Fokus": "Chill & Focus Mix",
+  "Mix Energi & Semangat": "Energy & Upbeat Mix",
+  "Bagikan Kartu Replay": "Share Replay Card",
+  "Poster statistik 1080×1350 siap bagikan ke Instagram Story atau WhatsApp.":
+    "1080×1350 listening poster ready to share to Instagram Story or WhatsApp.",
+  "Pratinjau kartu Replay": "Replay card preview",
+  "Menu berbagi kartu Replay dibuka.": "Replay card share sheet opened.",
+  "Kartu Replay PNG berhasil diunduh.": "Replay card PNG downloaded.",
+  "Gambar kartu Replay disalin ke clipboard.": "Replay card image copied to clipboard.",
+  "Pencarian Cepat": "Quick Search",
+  "Cari playlist, lagu lokal, aksi cepat, atau ketik lagu YouTube…":
+    "Search playlists, local tracks, quick actions, or type a YouTube query…",
+  "Cari “{query}” di YouTube Music": "Search “{query}” on YouTube Music",
+  "Tekan Enter untuk membuka hasil pencarian penuh": "Press Enter to open full search results",
+  "Rekomendasi adaptif & trending server wilayah": "Adaptive picks & regional server trending",
+  "Campuran otomatis dari riwayat & lagu disukai": "Automatic mixes from history & likes",
+  "Koleksi lagu favoritmu": "Your favorite songs collection",
+  "Putar musik tersimpan tanpa internet": "Play saved tracks without internet",
+  "File FLAC, WAV, MP3 di komputer ini": "FLAC, WAV, MP3 files on this computer",
+  "Mode layar besar untuk video karaoke + kurangi vokal":
+    "Big-screen karaoke video stage + vocal remover",
+  "Mode Fokus / Berkendara": "Focus / Drive Mode",
+  "Tampilan tombol besar kontras tinggi agar aman di jalan":
+    "High-contrast large controls for effortless listening",
+  "Hentikan musik otomatis dengan fade-out halus": "Stop music automatically with gentle fade-out",
+  "Transfer playlist & selera musik antar Desktop dan Android":
+    "Transfer playlists & music taste between Desktop and Android",
+  "Aksi": "Action",
+  "Keluar": "Exit",
+  "Belum ada lagu diputar": "No song playing yet",
+  "Suka lagu ini": "Like this song",
+  "Hi-Res Studio Engine (Stereo Stage & Clarity)": "Hi-Res Studio Engine (Stereo Stage & Clarity)",
+  "Pemrosesan DSP 32-bit untuk memperluas panggung stereo, mengencangkan sub-bass, dan memperjernih detail vokal pada streaming YouTube.":
+    "32-bit DSP processing that widens stereo soundstage, tightens sub-bass, and clarifies vocal detail on YouTube streams.",
+  "Memutar acak {count} lagu lokal ({name})": "Shuffling {count} local tracks ({name})",
+  "Cadangan Otomatis": "Auto-Backup",
+  "Sela mencadangkan playlist & lagu disukai otomatis setiap 24 jam (maks. 3 cadangan).":
+    "Sela automatically backs up playlists & liked songs every 24 hours (up to 3 snapshots).",
+  "Buat cadangan sekarang": "Create backup now",
+  "Cadangan baru berhasil dibuat.": "New backup created.",
+  "{playlists} playlist · {liked} disukai": "{playlists} playlists · {liked} liked",
+  "Pulihkan": "Restore",
+  "Dipulihkan: +{playlists} playlist, +{tracks} lagu.":
+    "Restored: +{playlists} playlists, +{tracks} songs.",
+  "Yang baru di v0.3.0": "What's new in v0.3.0",
+  "Layar Video Karaoke Besar + Channel Uploader":
+    "Big Karaoke Video Stage + Channel Uploader",
+  "Tonton video karaoke dalam layar penuh dengan Kurangi Vokal, Transpose Nada (±6 semitone), A–B Loop, serta halaman profil Channel Uploader.":
+    "Watch karaoke videos on a big theater screen with Vocal Remover, Pitch Transpose (±6 semitones), A–B Loop, and Channel Uploader pages.",
+  "Folder Musik Lokal Auto-Next & Hi-Res Studio Engine":
+    "Local Music Folder Auto-Next & Hi-Res Studio Engine",
+  "Putar Semua atau Acak koleksi FLAC/WAV/MP3 lokal dengan auto-next penuh, plus mode Hi-Res Studio Engine (32-bit Stereo Stage & Clarity DSP).":
+    "Play All or Shuffle your local FLAC/WAV/MP3 library with seamless auto-next, plus Hi-Res Studio Engine (32-bit Stereo Stage & Clarity DSP).",
+  "Mix Pintar, Terjemahan Lirik & Kartu Sela Replay":
+    "Smart Mixes, Lyrics Translation & Sela Replay Card",
+  "Mix Pintar otomatis dari riwayatmu, terjemahan lirik/Romaji langsung, serta poster Sela Replay 1080×1350 siap bagikan.":
+    "Auto-crafted Smart Mixes from your history, instant lyrics/Romaji translation, and a 1080×1350 shareable Sela Replay poster.",
+  "Pencarian Cepat (Ctrl+K) & Mode Fokus / Berkendara":
+    "Quick Search (Ctrl+K) & Focus / Drive Mode",
+  "Cari playlist, lagu lokal, dan aksi instan lewat Ctrl+K, serta Mode Fokus tombol besar kontras tinggi untuk Android & Desktop.":
+    "Search playlists, local files, and instant actions via Ctrl+K, plus high-contrast big-button Focus Mode on Android & Desktop.",
+  "Auto-Backup Koleksi & Autoplay Android Lebih Mulus":
+    "Collection Auto-Backup & Smoother Android Autoplay",
+  "Cadangan otomatis playlist & lagu disukai (1-klik pulihkan) dan perbaikan stabilitas autoplay offline/online di Android.":
+    "Automatic playlist & liked-song backups (1-click restore) plus offline/online Android autoplay stability fixes.",
 };
 export const errorMessages: Record<string, [string, string]> = {
   SETTINGS_LANGUAGE: ["Bahasa tidak valid.", "Invalid language."],

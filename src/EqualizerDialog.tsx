@@ -12,6 +12,9 @@ export type AudioEffects = {
   crossfadeSecs?: number;
   audioQuality?: "saver" | "standard" | "highest";
   directAudio?: boolean;
+  vocalRemover?: boolean;
+  pitchSemitones?: number;
+  studioClarity?: boolean;
 };
 
 const BAND_LABELS = ["60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "7.5 kHz", "14 kHz"];
@@ -131,6 +134,21 @@ export function EqualizerDialog({ onClose }: { onClose: () => void }) {
 
           <label className="settings-row">
             <span>
+              <strong>{t("Hi-Res Studio Engine (Stereo Stage & Clarity)")}</strong>
+              <small>
+                {t("Pemrosesan DSP 32-bit untuk memperluas panggung stereo, mengencangkan sub-bass, dan memperjernih detail vokal pada streaming YouTube.")}
+              </small>
+            </span>
+            <input
+              type="checkbox"
+              disabled={Boolean(fx.directAudio)}
+              checked={Boolean(fx.studioClarity) && !fx.directAudio}
+              onChange={(e) => void apply({ ...fx, studioClarity: e.target.checked })}
+            />
+          </label>
+
+          <label className="settings-row">
+            <span>
               <strong>{t("Mode Direct (Bit-Perfect Bypass)")}</strong>
               <small>
                 {t("Matikan seluruh filter DSP/EQ untuk suara murni tanpa pewarnaan — ideal untuk file lokal Lossless FLAC/WAV.")}
@@ -142,6 +160,44 @@ export function EqualizerDialog({ onClose }: { onClose: () => void }) {
               onChange={(e) => void apply({ ...fx, directAudio: e.target.checked })}
             />
           </label>
+
+          <label className="settings-row">
+            <span>
+              <strong>{t("Kurangi Vokal (Mode Karaoke)")}</strong>
+              <small>
+                {t("Meredam vokal utama di kanal tengah secara real-time agar instrumen lebih menonjol.")}
+              </small>
+            </span>
+            <input
+              type="checkbox"
+              checked={Boolean(fx.vocalRemover)}
+              onChange={(e) => void apply({ ...fx, vocalRemover: e.target.checked })}
+            />
+          </label>
+
+          <div className="eq-section">
+            <div className="eq-section-head">
+              <strong>{t("Transpose nada (Semitone)")}</strong>
+              <span className="eq-value-pill">
+                {(fx.pitchSemitones ?? 0) > 0
+                  ? `+${fx.pitchSemitones}`
+                  : (fx.pitchSemitones ?? 0)}{" "}
+                st
+              </span>
+            </div>
+            <input
+              aria-label={t("Transpose nada (Semitone)")}
+              type="range"
+              min="-6"
+              max="6"
+              step="1"
+              value={fx.pitchSemitones ?? 0}
+              style={{ "--range-progress": `${(((fx.pitchSemitones ?? 0) + 6) / 12) * 100}%` } as CSSProperties}
+              onChange={(e) =>
+                void apply({ ...fx, pitchSemitones: Number(e.target.value) })
+              }
+            />
+          </div>
 
           <label className="settings-row">
             <span>
@@ -288,6 +344,8 @@ export function EqualizerDialog({ onClose }: { onClose: () => void }) {
                   crossfadeSecs: 0,
                   audioQuality: "highest",
                   directAudio: false,
+                  vocalRemover: false,
+                  pitchSemitones: 0,
                 })
               }
             >

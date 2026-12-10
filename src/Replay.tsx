@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { playTrack } from "./playback";
 import { errorText, useTranslation } from "./i18n";
+import { ReplayCardDialog } from "./ReplayCardDialog";
 
 type TopTrack = {
   videoId: string;
@@ -46,6 +47,7 @@ export function Replay() {
   const [stats, setStats] = useState<ReplayStats | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [shareOpen, setShareOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -82,17 +84,28 @@ export function Replay() {
           <h3>Sela Replay</h3>
           <p>{tr("Ringkasan statistik mendengarkan pribadi yang disimpan di perangkat ini.")}</p>
         </div>
-        <div className="home-chips" role="group" aria-label={tr("Rentang waktu")}>
-          {RANGES.map((item) => (
+        <div className="replay-header-controls">
+          <div className="home-chips" role="group" aria-label={tr("Rentang waktu")}>
+            {RANGES.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={range === item.id}
+                onClick={() => setRange(item.id)}
+              >
+                {tr(item.label)}
+              </button>
+            ))}
+          </div>
+          {stats && stats.totalPlays > 0 && (
             <button
-              key={item.id}
               type="button"
-              aria-pressed={range === item.id}
-              onClick={() => setRange(item.id)}
+              className="secondary-action-btn"
+              onClick={() => setShareOpen(true)}
             >
-              {tr(item.label)}
+              ✦ {tr("Bagikan Kartu Replay")}
             </button>
-          ))}
+          )}
         </div>
       </div>
 
@@ -194,6 +207,14 @@ export function Replay() {
             </div>
           )}
         </>
+      )}
+      {stats && (
+        <ReplayCardDialog
+          open={shareOpen}
+          onClose={() => setShareOpen(false)}
+          stats={stats}
+          rangeLabel={tr(RANGES.find((r) => r.id === range)?.label ?? "Bulan ini")}
+        />
       )}
     </section>
   );

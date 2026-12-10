@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { playPlaylist, playTrack, playback, type Entry } from "./playback";
 import { useOfflineIds } from "./offlineStore";
+import { openChannel } from "./ChannelView";
 import { showToast } from "./toast";
 export function PlaylistTracks({
   playlist,
@@ -394,6 +395,17 @@ export function PlaylistTracks({
                 >
                   {tr("Mulai radio dari lagu ini")}
                 </button>
+                {entry.track.channel && (
+                  <button
+                    onClick={(event) => {
+                      const menu = event.currentTarget.closest("details");
+                      if (menu) menu.open = false;
+                      openChannel(entry.track.channel, entry.track.id);
+                    }}
+                  >
+                    {tr("Lihat channel uploader")}
+                  </button>
+                )}
                 <button
                   onClick={async (event) => {
                     const menu = event.currentTarget.closest("details");

@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "./i18n";
 import { SelaIcon } from "./SelaIcon";
 
-export const WHATS_NEW_VERSION = "0.2.0";
+export const WHATS_NEW_VERSION = "0.3.0";
 const SEEN_KEY = "sela.whatsNew.seen";
 
 export function shouldShowWhatsNew(): boolean {
@@ -23,24 +23,24 @@ export function markWhatsNewSeen() {
 
 const HIGHLIGHTS: { title: string; desc: string }[] = [
   {
-    title: "Tampilan Baru Google Stitch Dark + Full Screen",
-    desc: "Antarmuka gelap bersih tanpa sekat, selalu terbuka penuh di Desktop, dengan cover playlist otomatis.",
+    title: "Layar Video Karaoke Besar + Channel Uploader",
+    desc: "Tonton video karaoke dalam layar penuh dengan Kurangi Vokal, Transpose Nada (±6 semitone), A–B Loop, serta halaman profil Channel Uploader.",
   },
   {
-    title: "Mode Offline & Lagu yang Disukai",
-    desc: "Simpan lagu atau satu playlist penuh ke perangkat untuk diputar tanpa internet, plus koleksi otomatis Lagu yang Disukai.",
+    title: "Folder Musik Lokal Auto-Next & Hi-Res Studio Engine",
+    desc: "Putar Semua atau Acak koleksi FLAC/WAV/MP3 lokal dengan auto-next penuh, plus mode Hi-Res Studio Engine (32-bit Stereo Stage & Clarity DSP).",
   },
   {
-    title: "Kualitas Audio Tertinggi, Direct Mode & Lossless Lokal",
-    desc: "Pilih kualitas streaming (Hemat / Standar / Tertinggi), aktifkan Mode Direct Bit-Perfect, dan lihat badge Lossless asli untuk file FLAC/WAV.",
+    title: "Mix Pintar, Terjemahan Lirik & Kartu Sela Replay",
+    desc: "Mix Pintar otomatis dari riwayatmu, terjemahan lirik/Romaji langsung, serta poster Sela Replay 1080×1350 siap bagikan.",
   },
   {
-    title: "Kartu Lirik Estetik, Timer Tidur & Crossfade",
-    desc: "Buat kartu lirik 1080×1350 siap bagikan, atur Timer Tidur fade-out halus, dan transisi Crossfade 0–10 detik.",
+    title: "Pencarian Cepat (Ctrl+K) & Mode Fokus / Berkendara",
+    desc: "Cari playlist, lagu lokal, dan aksi instan lewat Ctrl+K, serta Mode Fokus tombol besar kontras tinggi untuk Android & Desktop.",
   },
   {
-    title: "Sinkronisasi Wi-Fi Lokal (QR + PIN) & Pintasan Keyboard",
-    desc: "Pindahkan playlist & selera musik antara Desktop dan Android lewat Wi-Fi tanpa akun cloud. Tekan ? di Desktop untuk daftar pintasan.",
+    title: "Auto-Backup Koleksi & Autoplay Android Lebih Mulus",
+    desc: "Cadangan otomatis playlist & lagu disukai (1-klik pulihkan) dan perbaikan stabilitas autoplay offline/online di Android.",
   },
 ];
 

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { playTrack, type Entry, type Track } from "./playback";
 import { PlaylistPicker } from "./PlaylistPicker";
+import { openChannel } from "./ChannelView";
 import { useGenreDiscovery } from "./GenreDiscovery";
 import { usePreferences } from "./Genres";
 import "./Search.css";
@@ -63,15 +64,15 @@ export function Search() {
     setAttempt((value) => value + 1);
   }
   useEffect(() => {
-    const focusSearch = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        input.current?.focus();
-        input.current?.select();
+    const onExternalQuery = (event: Event) => {
+      const q = (event as CustomEvent<string>).detail;
+      if (typeof q === "string" && q.trim()) {
+        search(q.trim());
+        requestAnimationFrame(() => input.current?.focus());
       }
     };
-    window.addEventListener("keydown", focusSearch);
-    return () => window.removeEventListener("keydown", focusSearch);
+    window.addEventListener("open-search-query", onExternalQuery);
+    return () => window.removeEventListener("open-search-query", onExternalQuery);
   }, []);
   useEffect(() => {
     const id = ++revision.current;
@@ -234,7 +235,18 @@ export function Search() {
               </button>
               <div className="track-result-meta">
                 <strong title={t.title}>{t.title}</strong>
-                <p title={t.channel ?? undefined}>{t.channel}</p>
+                {t.channel ? (
+                  <button
+                    type="button"
+                    className="card-channel-link"
+                    title={t.channel}
+                    onClick={() => openChannel(t.channel, t.id)}
+                  >
+                    {t.channel} ›
+                  </button>
+                ) : (
+                  <p />
+                )}
               </div>
             </div>
             <div className="track-result-actions">

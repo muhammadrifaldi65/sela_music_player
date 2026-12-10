@@ -90,25 +90,41 @@ body::before {
     radial-gradient(ellipse 64% 260px at 62% -60px, color-mix(in srgb, var(--accent) calc(var(--glow) * 28%), transparent), transparent 74%);
 }
 
-/* Scrollbars matched to Stitch Dark palette */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--surface-highest) var(--bg);
-}
+/* Sleek modern overlay-style scrollbars (no legacy Windows arrows) */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
-::-webkit-scrollbar-track {
-  background: var(--bg);
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-track-piece,
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--surface-highest);
-  border-radius: 999px;
-  border: 2px solid var(--bg);
+  background: rgba(227, 226, 230, 0.14);
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  background-clip: content-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--outline-variant);
+  background: rgba(168, 201, 245, 0.44);
+  border: 0;
+}
+::-webkit-scrollbar-thumb:active {
+  background: rgba(168, 201, 245, 0.68);
+  border: 0;
+}
+.shell > aside ::-webkit-scrollbar,
+.lyrics-scroll::-webkit-scrollbar,
+.palette-list::-webkit-scrollbar,
+.queue-container ::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
 }
 
 /* Base Interactive Controls */
@@ -5163,4 +5179,1557 @@ body.now-playing-open .player-bar-brand {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* Desktop defaults for mobile-only helper elements (keeps Desktop 100% untouched) */
+.library-subtitle,
+.mobile-new-playlist-btn,
+.playlist-card-chevron,
+.history-mobile-time,
+.mobile-header-icon {
+  display: none;
+}
+
+.library-title-row {
+  display: contents;
+}
+
+.playlist-card-copy {
+  display: contents;
+}
+
+/* =========================================
+   MOBILE REDESIGN: STITCH PILL GLASS THEME (ANDROID + <= 580px ONLY)
+   ========================================= */
+:root[data-platform="android"] body {
+  background:
+    radial-gradient(ellipse 80% 45% at 50% 0%, rgba(74, 102, 148, 0.14), transparent 70%),
+    linear-gradient(180deg, #0e1014 0%, #111318 55%, #0c0e12 100%);
+  padding-bottom: calc(148px + env(safe-area-inset-bottom));
+}
+
+:root[data-platform="android"] .shell > main {
+  padding: calc(8px + env(safe-area-inset-top)) 14px 28px;
+}
+
+/* 1. Floating Pill Top App Bar */
+:root[data-platform="android"] .mobile-header {
+  position: sticky;
+  top: calc(6px + env(safe-area-inset-top));
+  z-index: 16;
+  margin: 0 0 16px;
+  padding: 8px 12px 8px 10px;
+  min-height: 54px;
+  border-radius: 9999px;
+  background: rgba(24, 26, 31, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(22px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+}
+
+:root[data-platform="android"] .mobile-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+:root[data-platform="android"] .mobile-brand-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+:root[data-platform="android"] .mobile-brand-copy {
+  display: grid;
+  line-height: 1.15;
+}
+
+:root[data-platform="android"] .mobile-brand-copy strong {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+:root[data-platform="android"] .mobile-brand-copy span {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+:root[data-platform="android"] .header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+:root[data-platform="android"] .mobile-header-icon,
+:root[data-platform="android"] .settings-open {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+:root[data-platform="android"] .mobile-header-icon:active,
+:root[data-platform="android"] .settings-open:active {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+
+:root[data-platform="android"] .mobile-header-icon svg,
+:root[data-platform="android"] .settings-open svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+:root[data-platform="android"] .settings-open-label {
+  display: none;
+}
+
+/* 2. Floating Pill Bottom Tab Bar */
+:root[data-platform="android"] .shell > aside {
+  position: fixed;
+  inset: auto 12px calc(10px + env(safe-area-inset-bottom)) 12px;
+  width: auto;
+  height: 60px;
+  padding: 4px 6px;
+  border-radius: 9999px;
+  background: rgba(21, 23, 28, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(24px);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.56);
+  z-index: 24;
+  display: flex;
+  align-items: center;
+}
+
+:root[data-platform="android"] .shell > aside nav {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 2px;
+}
+
+:root[data-platform="android"] .shell aside nav button {
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 2px;
+  min-height: 50px;
+  padding: 5px 2px;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+:root[data-platform="android"] .shell aside nav button[aria-current] {
+  background: rgba(168, 201, 245, 0.17);
+  color: var(--accent);
+}
+
+:root[data-platform="android"] .shell aside nav button svg {
+  width: 19px;
+  height: 19px;
+}
+
+:root[data-platform="android"] .shell > aside .nav-label {
+  font-size: 10px;
+  font-weight: 600;
+}
+
+/* 3. Floating Pill Mini-Player Above Bottom Nav */
+:root[data-platform="android"] .player-bar {
+  left: 12px;
+  right: 12px;
+  bottom: calc(78px + env(safe-area-inset-bottom));
+  height: 58px;
+  border-radius: 9999px;
+  background: rgba(24, 26, 31, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  backdrop-filter: blur(24px);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 6px 10px 6px 8px;
+  gap: 8px;
+}
+
+:root[data-platform="android"] .now-playing-art-wrap {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+:root[data-platform="android"] .now-playing-copy strong {
+  font-size: 0.86rem;
+}
+
+:root[data-platform="android"] .now-playing-copy span {
+  font-size: 0.74rem;
+}
+
+:root[data-platform="android"] .player-bar .play-button {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 0;
+}
+
+:root[data-platform="android"] .player-bar .transport-next,
+:root[data-platform="android"] .player-bar .topbar-like-btn,
+:root[data-platform="android"] .player-bar .queue-btn,
+:root[data-platform="android"] .player-bar .player-extras {
+  display: none;
+}
+
+:root[data-platform="android"] .player-bar .timeline {
+  left: 22px;
+  right: 22px;
+  bottom: 0;
+  height: 2px;
+  opacity: 0.85;
+}
+
+/* 4. Mobile Home: 2-Column Rounded Glass Card Grid */
+:root[data-platform="android"] .discovery-heading h2 {
+  font-size: 1.6rem;
+  letter-spacing: -0.02em;
+}
+
+:root[data-platform="android"] .discovery-heading p {
+  font-size: 0.82rem;
+}
+
+:root[data-platform="android"] .home-chips {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+
+:root[data-platform="android"] .home-chips::-webkit-scrollbar {
+  display: none;
+}
+
+:root[data-platform="android"] .home-chips button {
+  border-radius: 9999px;
+  padding: 6px 14px;
+  font-size: 0.8rem;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(24, 26, 31, 0.82);
+}
+
+:root[data-platform="android"] .home-chips button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: transparent;
+}
+
+:root[data-platform="android"] .shelf-nav {
+  display: none;
+}
+
+:root[data-platform="android"] .shelf-tracks {
+  display: grid;
+  grid-auto-flow: row;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-columns: unset;
+  overflow-x: visible;
+  gap: 12px;
+}
+
+:root[data-platform="android"] .shelf-tracks article {
+  border-radius: 18px;
+  padding: 10px;
+  background: rgba(27, 29, 34, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: grid;
+  gap: 8px;
+}
+
+:root[data-platform="android"] .shelf-tracks .art-play {
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+:root[data-platform="android"] .shelf-tracks .art-play img {
+  border-radius: 12px;
+}
+
+:root[data-platform="android"] .home-track-copy strong {
+  font-size: 0.85rem;
+}
+
+:root[data-platform="android"] .home-track-copy p {
+  font-size: 0.74rem;
+}
+
+/* 5. Mobile Search: Pill Input, Glass Recent Rows, 2-Col Mood Cards */
+:root[data-platform="android"] .search-form {
+  border-radius: 9999px;
+  background: rgba(27, 29, 34, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 4px 6px 4px 14px;
+}
+
+:root[data-platform="android"] .search-form kbd {
+  display: none;
+}
+
+:root[data-platform="android"] .search-form button[type="submit"] {
+  border-radius: 9999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 0;
+  padding: 6px 14px;
+  font-weight: 600;
+}
+
+:root[data-platform="android"] .search-recent ul {
+  display: grid;
+  gap: 8px;
+}
+
+:root[data-platform="android"] .search-recent li {
+  border-radius: 16px;
+  background: rgba(27, 29, 34, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 10px 14px;
+}
+
+:root[data-platform="android"] .search-tile-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+:root[data-platform="android"] .search-mood-tile,
+:root[data-platform="android"] .search-art-tile {
+  border-radius: 16px;
+  background: rgba(27, 29, 34, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* 6. Mobile Community: Pill Search + 2-Col Rounded Cards */
+:root[data-platform="android"] .community-search {
+  display: flex;
+  gap: 8px;
+}
+
+:root[data-platform="android"] .community-search input {
+  border-radius: 9999px;
+  background: rgba(27, 29, 34, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding-inline: 16px;
+}
+
+:root[data-platform="android"] .community-search button {
+  border-radius: 9999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 0;
+  padding-inline: 18px;
+  font-weight: 600;
+}
+
+:root[data-platform="android"] .community-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+:root[data-platform="android"] .community-card {
+  border-radius: 16px;
+  background: rgba(27, 29, 34, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* 7. Mobile History: Full-Width Glass Track Cards with Right Timestamp */
+:root[data-platform="android"] .history-group {
+  display: grid;
+  gap: 8px;
+}
+
+:root[data-platform="android"] .history-group h3 {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin: 8px 0 2px;
+}
+
+:root[data-platform="android"] .history-row {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: rgba(27, 29, 34, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+}
+
+:root[data-platform="android"] .history-row img {
+  width: 46px;
+  height: 46px;
+  border-radius: 10px;
+  object-fit: cover;
+}
+
+:root[data-platform="android"] .history-desktop-time,
+:root[data-platform="android"] .history-row > button {
+  display: none;
+}
+
+:root[data-platform="android"] .history-mobile-time {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+/* 8. Mobile My Playlists: Full-Width Glass Rows KEEPING Playlist Cover Photos! */
+:root[data-platform="android"] .library-header {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+:root[data-platform="android"] .library-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+:root[data-platform="android"] .library-title-row h2 {
+  margin: 0;
+  font-size: 1.55rem;
+}
+
+:root[data-platform="android"] .library-subtitle {
+  display: block;
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+:root[data-platform="android"] .mobile-new-playlist-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 16px;
+  border-radius: 9999px;
+  border: 0;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 0.84rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+:root[data-platform="android"] .library-header:not(.is-mobile-create-open) .library-header-tools {
+  display: none;
+}
+
+:root[data-platform="android"] .library-header.is-mobile-create-open .library-header-tools {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 16px;
+  background: rgba(27, 29, 34, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+:root[data-platform="android"] .special-shortcuts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+:root[data-platform="android"] .special-shortcut-card {
+  border-radius: 16px;
+  padding: 12px;
+  background: rgba(27, 29, 34, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+:root[data-platform="android"] .playlists {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+:root[data-platform="android"] .playlists article {
+  padding: 0;
+  border-radius: 16px;
+  background: rgba(27, 29, 34, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+:root[data-platform="android"] .playlists .playlist-card-open {
+  display: grid;
+  grid-template-columns: 50px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  width: 100%;
+  text-align: left;
+}
+
+:root[data-platform="android"] .playlists .cover {
+  width: 50px;
+  height: 50px;
+  aspect-ratio: 1;
+  border-radius: 12px;
+  overflow: hidden;
+  margin: 0;
+  flex-shrink: 0;
+}
+
+:root[data-platform="android"] .playlists .cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+:root[data-platform="android"] .playlist-card-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+:root[data-platform="android"] .playlists .playlist-card-open h3 {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-platform="android"] .playlists .playlist-card-open .playlist-card-copy > span {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+:root[data-platform="android"] .playlist-card-chevron {
+  display: inline-block;
+  font-size: 1.3rem;
+  line-height: 1;
+  color: var(--text-muted);
+}
+
+:root[data-platform="android"] .playlists .playlist-card-actions {
+  display: none;
+}
+
+/* =========================================
+   KARAOKE STAGE, CHANNEL VIEW, SMART MIXES, LOCAL FOLDER & A-B LOOP
+   ========================================= */
+.sidebar-pin-mix {
+  background: linear-gradient(135deg, #3c2b5e, #7b60c2) !important;
+  color: #f4eeff !important;
+}
+
+.sidebar-pin-local {
+  background: linear-gradient(135deg, #4b391e, #b88b3d) !important;
+  color: #fff6e0 !important;
+}
+
+.special-shortcut-mix .special-shortcut-icon {
+  background: linear-gradient(135deg, #3c2b5e, #7b60c2);
+  color: #f4eeff;
+}
+
+.special-shortcut-local .special-shortcut-icon {
+  background: linear-gradient(135deg, #4b391e, #b88b3d);
+  color: #fff6e0;
+}
+
+.special-hero-mix .special-hero-badge {
+  background: linear-gradient(135deg, #3c2b5e, #7b60c2);
+  color: #f4eeff;
+}
+
+.special-hero-local .special-hero-badge {
+  background: linear-gradient(135deg, #4b391e, #b88b3d);
+  color: #fff6e0;
+}
+
+/* Clickable Artist / Uploader Channel Links */
+.card-channel-link,
+.np-channel-link,
+.channel-inline-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  min-height: 0;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.card-channel-link:hover,
+.np-channel-link:hover,
+.channel-inline-link:hover {
+  color: var(--accent);
+  text-decoration: underline;
+  background: transparent;
+}
+
+.np-channel-link {
+  font-size: 0.94rem;
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+.channel-inline-link {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 0.74rem;
+}
+
+/* Channel Profile Hero */
+.channel-avatar-wrap {
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid rgba(168, 201, 245, 0.3);
+  background: var(--surface-2);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.channel-avatar-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.channel-avatar-fallback {
+  font-size: 2.2rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+/* Smart Mixes Grid */
+.smart-mix-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+}
+
+.smart-mix-card {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.smart-mix-card:hover {
+  background: var(--surface-2);
+  border-color: rgba(168, 201, 245, 0.35);
+}
+
+.smart-mix-open {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  min-width: 0;
+}
+
+.smart-mix-art,
+.smart-mix-hero-cover {
+  width: 64px;
+  height: 64px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 2px solid var(--accent);
+  background: var(--bg);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.smart-mix-hero-cover {
+  width: 96px;
+  height: 96px;
+}
+
+.smart-mix-art img,
+.smart-mix-hero-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.smart-mix-copy {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.smart-mix-copy strong {
+  font-size: 0.94rem;
+  color: var(--text);
+}
+
+.smart-mix-copy small {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.smart-mix-play {
+  justify-self: start;
+}
+
+/* Local Music Folder Library */
+.local-folder-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.local-folder-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.local-folder-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 340px;
+}
+
+.local-folder-chip button {
+  min-height: 20px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.local-folder-chip button:hover {
+  color: var(--danger);
+}
+
+.local-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.local-filter-row input {
+  width: min(340px, 100%);
+}
+
+.local-format-tile {
+  width: 46px;
+  height: 46px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  font-family: "Red Hat Mono", monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.collection-track-row.is-playing-local {
+  border-color: rgba(168, 201, 245, 0.45);
+  background: var(--surface-2);
+}
+
+/* Desktop Full-Screen Karaoke Stage */
+.karaoke-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: #08090c;
+  color: #f3f5fa;
+  overflow: hidden;
+}
+
+.karaoke-video-canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: #000000;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.karaoke-video-placeholder {
+  display: grid;
+  place-items: center;
+  gap: 14px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.karaoke-video-placeholder img {
+  width: 180px;
+  height: 180px;
+  border-radius: 14px;
+  object-fit: cover;
+  opacity: 0.65;
+}
+
+.media-mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.media-mode-row .media-mode {
+  margin-bottom: 0;
+}
+
+.expand-video-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(168, 201, 245, 0.14);
+  border: 1px solid rgba(168, 201, 245, 0.36);
+  color: var(--accent);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.expand-video-btn:hover:not(:disabled) {
+  background: rgba(168, 201, 245, 0.24);
+}
+
+.karaoke-stage::before {
+  content: "";
+  position: absolute;
+  inset: -40px;
+  background-image: var(--artwork);
+  background-size: cover;
+  background-position: center;
+  filter: blur(72px) saturate(1.45) brightness(0.32);
+  transform: scale(1.12);
+  z-index: -2;
+}
+
+.karaoke-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 42%, rgba(13, 14, 17, 0.35), rgba(13, 14, 17, 0.88) 78%);
+  z-index: -1;
+}
+
+.karaoke-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 24px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(13, 14, 17, 0.55);
+  backdrop-filter: blur(20px);
+}
+
+.karaoke-track-pill {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.karaoke-track-pill img,
+.karaoke-art-fallback {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--surface);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.karaoke-track-pill > div {
+  display: grid;
+  min-width: 0;
+}
+
+.karaoke-track-pill strong {
+  font-size: 0.96rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 280px;
+}
+
+.karaoke-track-pill span {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.karaoke-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.karaoke-chip,
+.karaoke-pitch-group button,
+.karaoke-ab-group button,
+.karaoke-size-group button {
+  min-height: 32px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(30, 32, 36, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.karaoke-chip.is-active,
+.karaoke-ab-group button.is-active {
+  background: rgba(168, 201, 245, 0.22);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.karaoke-pitch-group,
+.karaoke-ab-group,
+.karaoke-size-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.karaoke-pitch-val {
+  font-family: "Red Hat Mono", monospace;
+}
+
+.karaoke-close-btn {
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--text);
+}
+
+.karaoke-error {
+  margin: 8px 24px 0;
+  text-align: center;
+}
+
+.karaoke-lyrics-stage {
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+  padding: 0 clamp(20px, 8vw, 120px);
+}
+
+.karaoke-lyrics-scroll {
+  width: min(980px, 100%);
+  overflow-y: auto;
+  padding: 28vh 0;
+  display: grid;
+  gap: 22px;
+  scrollbar-width: none;
+}
+
+.karaoke-lyrics-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.karaoke-line {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  text-align: center;
+  border: 0;
+  background: transparent;
+  padding: 6px 12px;
+  color: rgba(243, 245, 250, 0.36);
+  transition: transform 260ms var(--ease-out), opacity 260ms ease, color 260ms ease, filter 260ms ease;
+}
+
+.karaoke-line[data-distance="1"] {
+  opacity: 0.62;
+}
+
+.karaoke-line[data-distance="2"] {
+  opacity: 0.38;
+  filter: blur(0.6px);
+}
+
+.karaoke-line[data-distance="3"],
+.karaoke-line[data-distance="4"] {
+  opacity: 0.24;
+  filter: blur(1.2px);
+}
+
+.karaoke-line.is-active,
+.karaoke-line.is-plain {
+  color: #ffffff;
+  opacity: 1;
+  filter: none;
+  transform: scale(1.06);
+}
+
+.karaoke-line-main {
+  font-family: "Red Hat Display", sans-serif;
+  font-size: calc(clamp(1.6rem, 3.2vw, 2.8rem) * var(--karaoke-scale, 1));
+  font-weight: 700;
+  line-height: 1.24;
+  letter-spacing: -0.02em;
+}
+
+.karaoke-line.is-active .karaoke-line-main {
+  text-shadow: 0 0 32px rgba(168, 201, 245, 0.42);
+}
+
+.karaoke-line-sub {
+  font-size: calc(clamp(0.92rem, 1.35vw, 1.16rem) * var(--karaoke-scale, 1));
+  color: var(--accent);
+  font-weight: 500;
+  opacity: 0.92;
+}
+
+.karaoke-empty {
+  margin: auto;
+  font-size: 1.2rem;
+  color: var(--text-muted);
+}
+
+.karaoke-bottom {
+  display: grid;
+  gap: 10px;
+  padding: 14px 28px 20px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(13, 14, 17, 0.66);
+  backdrop-filter: blur(20px);
+}
+
+.karaoke-scrubber {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 12px;
+  width: min(760px, 100%);
+  margin: 0 auto;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.karaoke-transport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+.karaoke-play-btn {
+  width: 48px;
+  height: 48px;
+  min-width: 48px;
+  min-height: 48px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--accent);
+  color: var(--on-accent);
+  display: grid;
+  place-items: center;
+}
+
+:root[data-platform="android"] .smart-mix-grid {
+  grid-template-columns: 1fr;
+}
+
+:root[data-platform="android"] .smart-mix-card {
+  border-radius: 16px;
+  background: rgba(27, 29, 34, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* =========================================
+   v0.3.0: COMMAND PALETTE, DRIVE MODE, REPLAY CARD, AUTO-BACKUP & ANDROID POLISH
+   ========================================= */
+.replay-header-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.replay-card-dialog {
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100vh - 32px);
+  padding: 20px;
+  border-radius: 14px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  overflow: auto;
+}
+
+.replay-card-dialog::backdrop,
+.command-palette::backdrop {
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(8px);
+}
+
+.replay-card-preview {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  margin-top: 14px;
+}
+
+.replay-card-preview .lyric-card-canvas {
+  width: min(320px, 100%);
+  height: auto;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.52);
+}
+
+.command-palette {
+  width: min(620px, calc(100vw - 24px));
+  max-height: min(560px, calc(100vh - 80px));
+  margin-top: min(11vh, 96px);
+  padding: 0;
+  border-radius: 14px;
+  border: 1px solid var(--border-strong);
+  background: rgba(22, 23, 27, 0.98);
+  color: var(--text);
+  overflow: hidden;
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.72);
+}
+
+.palette-input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.palette-input-row input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.98rem;
+  outline: none;
+  padding: 2px 0;
+}
+
+.palette-input-row kbd {
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-family: inherit;
+}
+
+.palette-list {
+  list-style: none;
+  margin: 0;
+  padding: 8px;
+  max-height: 440px;
+  overflow-y: auto;
+  display: grid;
+  gap: 3px;
+}
+
+.palette-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+
+.palette-item.is-active,
+.palette-item:hover {
+  background: var(--surface-2);
+  border-color: rgba(168, 201, 245, 0.28);
+}
+
+.palette-item-copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.palette-item-copy strong {
+  font-size: 0.9rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.palette-item-copy small {
+  font-size: 0.77rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.palette-badge {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  background: rgba(168, 201, 245, 0.12);
+  color: var(--accent);
+}
+
+.palette-badge.is-lossless {
+  background: rgba(126, 226, 184, 0.16);
+  color: #7ee2b8;
+}
+
+.expanded-header-right {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.np-drive-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 9999px;
+  border: 1px solid rgba(67, 71, 78, 0.42);
+  background: rgba(30, 32, 34, 0.62);
+  backdrop-filter: blur(12px);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.np-drive-btn:hover {
+  background: var(--surface-2);
+  border-color: rgba(168, 201, 245, 0.42);
+  color: var(--accent);
+}
+
+.drive-mode {
+  position: fixed;
+  inset: 0;
+  z-index: 125;
+  display: grid;
+  grid-template-rows: auto 1fr auto auto;
+  gap: 20px;
+  padding: max(20px, env(safe-area-inset-top)) max(22px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom)) max(22px, env(safe-area-inset-left));
+  background: radial-gradient(circle at top center, #1b2230 0%, #090a0d 72%);
+  color: #f5f7fb;
+}
+
+.drive-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.drive-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.drive-exit-btn {
+  min-height: 44px;
+  padding: 8px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.drive-center {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 18px;
+  text-align: center;
+  width: min(560px, 100%);
+  margin: 0 auto;
+}
+
+.drive-art {
+  width: min(220px, 46vw);
+  height: min(220px, 46vw);
+  border-radius: 20px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.62);
+}
+
+.drive-art-fallback {
+  display: grid;
+  place-items: center;
+  background: var(--surface-2);
+}
+
+.drive-meta {
+  max-width: 100%;
+  display: grid;
+  gap: 6px;
+}
+
+.drive-meta h2 {
+  margin: 0;
+  font-size: clamp(1.35rem, 4.2vw, 2.2rem);
+  line-height: 1.2;
+}
+
+.drive-meta p {
+  margin: 0;
+  font-size: clamp(0.95rem, 2.6vw, 1.2rem);
+  color: var(--text-muted);
+}
+
+.drive-progress {
+  width: 100%;
+  display: grid;
+  gap: 8px;
+}
+
+.drive-progress-track {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.drive-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.drive-progress-times {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.drive-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(18px, 6vw, 38px);
+}
+
+.drive-btn {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+}
+
+.drive-btn svg {
+  width: 30px;
+  height: 30px;
+}
+
+.drive-btn-play {
+  width: 96px;
+  height: 96px;
+  border: 0;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 12px 34px rgba(168, 201, 245, 0.34);
+}
+
+.drive-btn-play svg {
+  width: 38px;
+  height: 38px;
+}
+
+.drive-footer-actions {
+  display: flex;
+  justify-content: center;
+}
+
+.drive-like-btn {
+  min-height: 48px;
+  padding: 10px 24px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  font-size: 0.96rem;
+  font-weight: 600;
+}
+
+.drive-like-btn.is-liked {
+  background: rgba(168, 201, 245, 0.22);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.backup-box {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.backup-help {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.backup-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.backup-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.backup-row span {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.backup-row strong {
+  font-size: 0.84rem;
+}
+
+.backup-row small {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+/* Android UI layout polish fixes */
+:root[data-platform="android"] .lcd-capsule {
+  min-width: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
+:root[data-platform="android"] .now-playing {
+  width: 100%;
+  min-width: 0;
+}
+
+:root[data-platform="android"] .special-shortcuts > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
 }

@@ -37,6 +37,8 @@ struct Playback {
     duration: Option<f64>,
     source: Option<Source>,
     local: bool,
+    local_queue: Vec<String>,
+    local_index: usize,
     prepared: Option<Prepared>,
     preparing: Option<(u64, String, String)>,
     recorded: bool,
@@ -44,6 +46,7 @@ struct Playback {
     consume_once: bool,
     history_revision: u64,
     listening_session: u64,
+    audio_info: Option<serde_json::Value>,
 }
 impl Default for Playback {
     fn default() -> Self {
@@ -64,6 +67,8 @@ impl Default for Playback {
             duration: None,
             source: None,
             local: false,
+            local_queue: Vec::new(),
+            local_index: 0,
             prepared: None,
             preparing: None,
             recorded: false,
@@ -71,6 +76,7 @@ impl Default for Playback {
             consume_once: false,
             history_revision: 0,
             listening_session: 0,
+            audio_info: None,
         }
     }
 }
@@ -349,7 +355,10 @@ fn select(
     state.position = 0.0;
     state.duration = None;
     state.local = false;
+    state.local_queue.clear();
+    state.local_index = 0;
     state.source = None;
+    state.audio_info = None;
     state.listening_session += 1;
     state.recorded = false;
     state.rollback = None;
@@ -586,36 +595,35 @@ pub async fn share_file(
     Ok(false)
 }
 
-#[tauri::command]
-pub fn playback_state(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
-    let managed = lock(&app)?;
-    let engine = managed.lock().map_err(|e| e.to_string())?;
-    let s = &engine.state;
-    let codec = engine.player.string("audio-codec-name");
-    let sample_rate = engine
-        .player
+fn read_audio_info(player: &player::Player) -> Option<serde_json::Value> {
+    let codec = player.string("audio-codec-name")?;
+    let sample_rate = player
         .number("audio-params/samplerate")
         .ok()
         .flatten()
         .map(|v| v.round() as u32);
-    let bitrate_kbps = engine
-        .player
+    let bitrate_kbps = player
         .number("audio-bitrate")
         .ok()
         .flatten()
         .map(|v| (v / 1000.0).round() as u32)
         .filter(|&v| v > 0);
-    let lossless = codec.as_deref().is_some_and(is_lossless_codec);
-    let audio_info = codec.map(|c| {
-        serde_json::json!({
-            "codec": c.to_uppercase(),
-            "sampleRate": sample_rate,
-            "bitrateKbps": bitrate_kbps,
-            "lossless": lossless,
-        })
-    });
+    let lossless = is_lossless_codec(&codec);
+    Some(serde_json::json!({
+        "codec": codec.to_uppercase(),
+        "sampleRate": sample_rate,
+        "bitrateKbps": bitrate_kbps,
+        "lossless": lossless,
+    }))
+}
+
+#[tauri::command]
+pub fn playback_state(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    let managed = lock(&app)?;
+    let engine = managed.lock().map_err(|e| e.to_string())?;
+    let s = &engine.state;
     Ok(
-        serde_json::json!({"position":engine.player.number("time-pos")?.unwrap_or(s.position),"duration":engine.player.number("duration")?.or(s.duration),"volume":engine.player.number("volume")?,"paused":s.paused,"ended":s.ended,"track":s.track,"entryId":s.entry_id,"loading":s.loading,"error":s.error,"repeat":s.repeat,"autoplay":s.autoplay,"mode":s.mode,"generation":s.generation,"historyRevision":s.history_revision,"audioInfo":audio_info}),
+        serde_json::json!({"position":s.position,"duration":s.duration,"volume":engine.player.number("volume")?,"paused":s.paused,"ended":s.ended,"track":s.track,"entryId":s.entry_id,"loading":s.loading,"error":s.error,"repeat":s.repeat,"autoplay":s.autoplay,"mode":s.mode,"generation":s.generation,"historyRevision":s.history_revision,"audioInfo":s.audio_info}),
     )
 }
 #[tauri::command]
@@ -679,7 +687,7 @@ async fn advance(
     automatic: bool,
     expected: Option<u64>,
 ) -> Result<(), String> {
-    let (generation, current, repeat, autoplay, seed, paused) = {
+    let (generation, current, repeat, autoplay, seed, paused, local_active) = {
         let managed = lock(app)?;
         let mut engine = managed.lock().map_err(|e| e.to_string())?;
         if !automatic {
@@ -695,12 +703,50 @@ async fn advance(
             s.autoplay,
             s.track.clone(),
             s.paused,
+            s.local && !s.local_queue.is_empty(),
         )
     };
     if expected.is_some_and(|expected| expected != generation) {
         return Ok(());
     }
     if automatic && paused {
+        return Ok(());
+    }
+    if local_active {
+        let managed = lock(app)?;
+        let mut engine = managed.lock().map_err(|e| e.to_string())?;
+        if engine.state.generation != generation || (automatic && engine.state.paused) {
+            return Ok(());
+        }
+        let len = engine.state.local_queue.len();
+        if len == 0 {
+            return Ok(());
+        }
+        let current_idx = engine.state.local_index.min(len - 1);
+        let mut consume_once = false;
+        let next_idx = if automatic && (engine.state.repeat == "song" || engine.state.repeat == "once") {
+            consume_once = engine.state.repeat == "once";
+            Some(current_idx)
+        } else if previous {
+            if current_idx > 0 {
+                Some(current_idx - 1)
+            } else if engine.state.repeat == "queue" {
+                Some(len - 1)
+            } else {
+                None
+            }
+        } else if current_idx + 1 < len {
+            Some(current_idx + 1)
+        } else if engine.state.repeat == "queue" {
+            Some(0)
+        } else {
+            None
+        };
+        if let Some(idx) = next_idx {
+            let path = engine.state.local_queue[idx].clone();
+            engine.state.local_index = idx;
+            let _ = load_local_path(&mut engine, app, std::path::Path::new(&path), consume_once)?;
+        }
         return Ok(());
     }
     let rows = {
@@ -1002,6 +1048,8 @@ pub async fn open_local(app: tauri::AppHandle) -> Result<Option<String>, String>
     });
     engine.state.entry_id = None;
     engine.state.local = true;
+    engine.state.local_queue.clear();
+    engine.state.local_index = 0;
     engine.state.paused = false;
     engine.state.error = None;
     engine.state.failures = 0;
@@ -1012,18 +1060,167 @@ pub async fn open_local(app: tauri::AppHandle) -> Result<Option<String>, String>
     engine.state.rollback = None;
     engine.state.consume_once = false;
     engine.state.preparing = None;
+    engine.state.audio_info = None;
     load(&mut engine, &source, 0.0)?;
     Ok(Some(file_name))
 }
 
+fn registered_local_roots(app: &tauri::AppHandle) -> Result<Vec<std::path::PathBuf>, String> {
+    let store = app.state::<Store>();
+    let db = store.0.lock().map_err(|e| e.to_string())?;
+    let mut stmt = db
+        .prepare("SELECT path FROM local_folders")
+        .map_err(|e| e.to_string())?;
+    let folders: Vec<String> = stmt
+        .query_map([], |r| r.get(0))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    Ok(folders
+        .into_iter()
+        .filter_map(|folder| std::path::PathBuf::from(folder).canonicalize().ok())
+        .collect())
+}
+
+fn load_local_path(
+    engine: &mut Engine,
+    app: &tauri::AppHandle,
+    canonical: &std::path::Path,
+    consume_once: bool,
+) -> Result<String, String> {
+    let file_name = canonical
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Audio Lokal")
+        .to_string();
+    let folder_name = canonical
+        .parent()
+        .and_then(|p| p.file_name())
+        .and_then(|s| s.to_str())
+        .unwrap_or("Audio Lokal")
+        .to_string();
+    let source = Source {
+        video: canonical.to_str().ok_or("Path tidak didukung")?.into(),
+        audio: None,
+    };
+    let track = Track {
+        id: format!("local:{file_name}"),
+        title: file_name.clone(),
+        channel: Some(folder_name),
+    };
+    engine.state.generation += 1;
+    engine.state.track = Some(track.clone());
+    engine.state.entry_id = None;
+    engine.state.local = true;
+    engine.state.paused = false;
+    engine.state.ended = false;
+    engine.state.error = None;
+    engine.state.failures = 0;
+    engine.state.prepared = None;
+    engine.state.position = 0.0;
+    engine.state.duration = None;
+    engine.state.listening_session += 1;
+    engine.state.rollback = None;
+    engine.state.consume_once = consume_once;
+    engine.state.preparing = None;
+    engine.state.audio_info = None;
+    sync_smtc(app, Some(&track), false);
+    load(engine, &source, 0.0)?;
+    Ok(file_name)
+}
+
+#[tauri::command]
+pub fn play_local_file(path: String, app: tauri::AppHandle) -> Result<String, String> {
+    let canonical = std::path::PathBuf::from(&path)
+        .canonicalize()
+        .map_err(|_| "Berkas audio lokal tidak ditemukan.".to_string())?;
+    if !canonical.is_file() {
+        return Err("Berkas audio lokal tidak ditemukan.".into());
+    }
+    let roots = registered_local_roots(&app)?;
+    if !roots.iter().any(|root| canonical.starts_with(root)) {
+        return Err("Berkas berada di luar folder musik yang terdaftar.".into());
+    }
+    let managed = lock(&app)?;
+    let mut engine = managed.lock().map_err(|e| e.to_string())?;
+    engine.state.local_queue.clear();
+    engine.state.local_index = 0;
+    load_local_path(&mut engine, &app, &canonical, false)
+}
+
+#[tauri::command]
+pub fn play_local_queue(
+    paths: Vec<String>,
+    start_index: usize,
+    shuffle: Option<bool>,
+    app: tauri::AppHandle,
+) -> Result<String, String> {
+    if paths.is_empty() {
+        return Err("Daftar lagu lokal kosong.".into());
+    }
+    let roots = registered_local_roots(&app)?;
+    let mut valid: Vec<String> = Vec::new();
+    let mut target_path: Option<String> = None;
+    for (idx, raw) in paths.into_iter().enumerate() {
+        let Ok(canonical) = std::path::PathBuf::from(&raw).canonicalize() else {
+            continue;
+        };
+        if !canonical.is_file() || !roots.iter().any(|root| canonical.starts_with(root)) {
+            continue;
+        }
+        if let Some(s) = canonical.to_str() {
+            let owned = s.to_string();
+            if idx == start_index {
+                target_path = Some(owned.clone());
+            }
+            valid.push(owned);
+        }
+    }
+    if valid.is_empty() {
+        return Err("Tidak ada berkas audio lokal valid untuk diputar.".into());
+    }
+    let mut index = if shuffle.unwrap_or(false) {
+        let mut seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0x9E37_79B9_7F4A_7C15);
+        for i in (1..valid.len()).rev() {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let j = (seed as usize) % (i + 1);
+            valid.swap(i, j);
+        }
+        0
+    } else if let Some(target) = target_path {
+        valid.iter().position(|p| p == &target).unwrap_or(0)
+    } else {
+        start_index.min(valid.len() - 1)
+    };
+    index = index.min(valid.len() - 1);
+    let chosen = valid[index].clone();
+    let managed = lock(&app)?;
+    let mut engine = managed.lock().map_err(|e| e.to_string())?;
+    engine.state.local_queue = valid;
+    engine.state.local_index = index;
+    load_local_path(&mut engine, &app, std::path::Path::new(&chosen), false)
+}
+
 async fn worker(app: tauri::AppHandle) {
+    let mut sleep_ms: u64 = 100;
     loop {
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::time::sleep(Duration::from_millis(sleep_ms)).await;
+        let mut next_sleep_ms: u64 = 100;
         let action = (|| -> Result<Option<(u64, bool, String, String, f64)>, String> {
             let managed = lock(&app)?;
             let mut engine = managed.lock().map_err(|e| e.to_string())?;
-            if let Some(position) = engine.player.number("time-pos")? {
-                engine.state.position = position;
+            if engine.state.paused && !engine.state.loading {
+                next_sleep_ms = 250;
+            }
+            if !engine.state.paused || engine.state.loading {
+                if let Some(position) = engine.player.number("time-pos")? {
+                    engine.state.position = position;
+                }
             }
             if !engine.state.recorded
                 && !engine.state.local
@@ -1060,6 +1257,9 @@ async fn worker(app: tauri::AppHandle) {
                 engine.state.duration = Some(duration);
             }
             if !engine.state.loading && engine.state.active_id.is_some() {
+                if engine.state.audio_info.is_none() {
+                    engine.state.audio_info = read_audio_info(&engine.player);
+                }
                 if let (Some(track), Some(duration)) = (&engine.state.track, engine.state.duration)
                 {
                     crate::lyrics::refine(&track.id, duration);
@@ -1076,7 +1276,9 @@ async fn worker(app: tauri::AppHandle) {
                     && !engine.state.ended
                     && !engine.player.flag("paused-for-cache")?,
             );
-            let _ = update_surface(&app, &engine);
+            if engine.bounds.4 {
+                let _ = update_surface(&app, &engine);
+            }
             while let Some(event) = engine.player.event()? {
                 match event {
                     player::Event::Start(id) => {
@@ -1088,6 +1290,7 @@ async fn worker(app: tauri::AppHandle) {
                         if engine.state.active_id.is_some() {
                             engine.state.loading = false;
                             engine.state.rollback = None;
+                            engine.state.audio_info = read_audio_info(&engine.player);
                             if engine.state.consume_once && engine.state.repeat == "once" {
                                 app.state::<Store>().0.lock().map_err(|e|e.to_string())?.execute("UPDATE desktop_playback_options SET repeat='off' WHERE id=1",[]).map_err(|e|e.to_string())?;
                                 engine.state.repeat = "off".into();
@@ -1104,7 +1307,9 @@ async fn worker(app: tauri::AppHandle) {
                             && premature_end(engine.state.position, engine.state.duration);
                         if reason == 0 && !interrupted {
                             engine.state.ended = true;
-                            if !engine.state.paused && !engine.state.local {
+                            if !engine.state.paused
+                                && (!engine.state.local || !engine.state.local_queue.is_empty())
+                            {
                                 return Ok(Some((
                                     engine.state.generation,
                                     false,
@@ -1146,6 +1351,7 @@ async fn worker(app: tauri::AppHandle) {
             }
             Ok(None)
         })();
+        sleep_ms = next_sleep_ms;
         match action {
             Ok(Some((generation, retry, id, mode, position))) => {
                 let app = app.clone();

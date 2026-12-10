@@ -11,12 +11,17 @@ const errorMessages: Record<string, string> = {
   cooldown: "Penyedia lirik meminta jeda. Coba lagi nanti.",
 };
 export function Lyrics() {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const lyrics = useLyrics();
   const [position, setPosition] = useState(playback.state?.position ?? 0),
     [seekError, setSeekError] = useState("");
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [cardOpen, setCardOpen] = useState(false);
+  const [showTranslate, setShowTranslate] = useState(false);
+  const [translating, setTranslating] = useState(false);
+  const [translatedLines, setTranslatedLines] = useState<
+    { original: string; translated: string; romanized?: string | null }[] | null
+  >(null);
   const [offset, setOffset] = useState(0);
   const [pending, setPending] = useState(false);
   const [sourceError, setSourceError] = useState("");
@@ -48,10 +53,43 @@ export function Lyrics() {
     return () => window.removeEventListener("playback-state", update);
   }, []);
   useEffect(() => {
-    setSeekError(""); setOffset(0); setSourceError("");
+    setSeekError(""); setOffset(0); setSourceError(""); setTranslatedLines(null);
     setTitle(playback.selected?.title ?? playback.current?.track.title ?? "");
     setArtist(playback.selected?.channel ?? playback.current?.track.channel ?? "");
   }, [lyrics.trackId]);
+  useEffect(() => {
+    if (!showTranslate || !lyrics.trackId) return;
+    const sourceLines =
+      lyrics.lines.length > 0
+        ? lyrics.lines.map((l) => l.text || "♪")
+        : (lyrics.result?.plainLyrics ?? "")
+            .split(/\r?\n/)
+            .map((l) => l.trim())
+            .filter(Boolean);
+    if (!sourceLines.length) return;
+    let alive = true;
+    setTranslating(true);
+    void invoke<{ original: string; translated: string; romanized?: string | null }[]>(
+      "translate_lyric_lines",
+      {
+        trackId: lyrics.trackId,
+        lines: sourceLines,
+        targetLang: locale === "en" ? "en" : "id",
+      },
+    )
+      .then((rows) => {
+        if (alive) setTranslatedLines(rows);
+      })
+      .catch((err) => {
+        if (alive) setSourceError(String(err));
+      })
+      .finally(() => {
+        if (alive) setTranslating(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [showTranslate, lyrics.trackId, lyrics.lines.length, locale]);
   const { lines, result } = lyrics;
   const message =
     lyrics.status === "idle"
@@ -145,7 +183,20 @@ export function Lyrics() {
                     .catch((e) => { if (mounted.current) setSeekError(String(e)); })
                 }
               >
-                {line.text || "♪"}
+                <span>{line.text || "♪"}</span>
+                {showTranslate && translatedLines?.[index] && (() => {
+                  const row = translatedLines[index];
+                  const sub = [
+                    row.romanized,
+                    row.translated &&
+                    row.translated.toLowerCase() !== line.text.trim().toLowerCase()
+                      ? row.translated
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
+                  return sub ? <small className="lyric-translation">{sub}</small> : null;
+                })()}
               </button>
             );
           })}
@@ -159,17 +210,39 @@ export function Lyrics() {
             {t("Sumber lirik")}: {lyrics.providers?.find((p) => p.id === lyrics.resolvedProvider)?.name ?? lyrics.resolvedProvider ?? t("Otomatis")} · {lines.length ? t("Sinkron") : t("Tanpa sinkronisasi")}
           </button>
           {(lines.length > 0 || !!result?.plainLyrics?.trim()) && track && (
-            <button
-              type="button"
-              className="lyric-share-btn"
-              onClick={() => setCardOpen(true)}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <rect x="3" y="3" width="18" height="18" rx="3" />
-                <path d="M7 9h10M7 13h7M7 17h4" />
-              </svg>
-              {t("Bagikan kartu lirik")}
-            </button>
+            <div className="lyrics-footer-actions">
+              <button
+                type="button"
+                className={`lyric-share-btn ${showTranslate ? "is-active" : ""}`}
+                aria-pressed={showTranslate}
+                onClick={() => setShowTranslate((v) => !v)}
+              >
+                {translating ? t("Menerjemahkan…") : t("Terjemahan / Romaji")}
+              </button>
+              {document.documentElement.dataset.platform !== "android" && (
+                <button
+                  type="button"
+                  className="lyric-share-btn"
+                  onClick={() => {
+                    window.dispatchEvent(new Event("toggle-now-playing"));
+                    setTimeout(() => window.dispatchEvent(new Event("open-karaoke")), 80);
+                  }}
+                >
+                  {t("Mode Karaoke")}
+                </button>
+              )}
+              <button
+                type="button"
+                className="lyric-share-btn"
+                onClick={() => setCardOpen(true)}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3" y="3" width="18" height="18" rx="3" />
+                  <path d="M7 9h10M7 13h7M7 17h4" />
+                </svg>
+                {t("Bagikan kartu lirik")}
+              </button>
+            </div>
           )}
         </div>
         {sourcesOpen && <section id={sourceMenuId} className="lyrics-source-menu" aria-label={t("Sumber lirik")} aria-busy={pending}

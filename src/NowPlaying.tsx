@@ -8,6 +8,16 @@ import { Icon } from "./Icon";
 import { SelaIcon } from "./SelaIcon";
 import { submitTrackFeedback, useTrackFeedbackMap } from "./GenreDiscovery";
 import { formatSleepCountdown, useSleepTimer } from "./sleepTimer";
+import {
+  clearAbLoop,
+  formatLoopTime,
+  setLoopA,
+  setLoopB,
+  useAbLoop,
+} from "./abLoop";
+import { openChannel } from "./ChannelView";
+import { showToast } from "./toast";
+import type { RepeatMode } from "./advance";
 import "./PlayerLyrics.css";
 
 function clock(seconds: number | null | undefined) {
@@ -21,6 +31,7 @@ export function NowPlaying() {
   const [tab, setTab] = useState<"queue" | "lyrics">("lyrics");
   const feedbackMap = useTrackFeedbackMap();
   const sleepTimer = useSleepTimer();
+  const abLoop = useAbLoop();
   const [phase, setPhase] = useState<"closed" | "entering" | "open" | "closing">("closed"),
     [, refresh] = useState(0),
     [desktop, setDesktop] = useState(false),
@@ -105,6 +116,18 @@ export function NowPlaying() {
       visible: boolean;
     };
     let pending: Bounds | null = null;
+    let lastSent: Bounds | null = null;
+    const sameBounds = (a: Bounds | null, b: Bounds) => {
+      if (!a) return false;
+      if (!a.visible && !b.visible) return true;
+      return (
+        a.visible === b.visible &&
+        Math.round(a.x) === Math.round(b.x) &&
+        Math.round(a.y) === Math.round(b.y) &&
+        Math.round(a.width) === Math.round(b.width) &&
+        Math.round(a.height) === Math.round(b.height)
+      );
+    };
     const send = async () => {
       if (busy) return;
       busy = true;
@@ -112,6 +135,8 @@ export function NowPlaying() {
         while (pending) {
           const bounds = pending;
           pending = null;
+          if (sameBounds(lastSent, bounds)) continue;
+          lastSent = bounds;
           surfaceWrites.current = surfaceWrites.current.then(async () => {
             if (!alive) return;
             try {
@@ -137,7 +162,7 @@ export function NowPlaying() {
         rect.left >= 0 &&
         rect.right <= window.innerWidth;
       const obscured = !!document.querySelector(
-        "dialog[open],.queue-container.open",
+        "dialog[open],.queue-container.open,.karaoke-stage,.drive-mode",
       );
       pending = {
         x: rect.x,
@@ -217,39 +242,80 @@ export function NowPlaying() {
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>{tr("Kembali")}
         </button>
         <span>{tr("Sedang diputar")}</span>
-        <span className="expanded-brand">
-          <SelaIcon size={22} />
-          Sela
-        </span>
+        <div className="expanded-header-right">
+          <button
+            type="button"
+            className="np-drive-btn"
+            title={tr("Mode Fokus / Berkendara")}
+            onClick={() => {
+              setPhase("closed");
+              setTimeout(
+                () => window.dispatchEvent(new Event("open-drive-mode")),
+                40,
+              );
+            }}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <circle cx="12" cy="12" r="2.5" />
+              <path d="M12 14.5V21M3.5 10h17" />
+            </svg>
+            <span>{tr("Fokus")}</span>
+          </button>
+          <span className="expanded-brand">
+            <SelaIcon size={22} />
+            Sela
+          </span>
+        </div>
       </div>
       <div className="expanded-columns">
         <div className="expanded-art">
           {desktop && (
-            <div
-              className="media-mode"
-              role="group"
-              aria-label={tr("Mode pemutaran")}
-            >
-              {(["audio", "video"] as const).map((mode) => (
-                <button
-                  key={mode}
-                  aria-pressed={playback.mode === mode}
-                  disabled={switching || playback.loading}
-                  onClick={async () => {
-                    setSwitching(true);
-                    setError("");
-                    try {
-                      await changePlayback("set_video_mode", mode);
-                    } catch (e) {
-                      setError(errorText(e));
-                    } finally {
-                      setSwitching(false);
-                    }
-                  }}
-                >
-                  {mode === "audio" ? tr("Audio") : tr("Video")}
-                </button>
-              ))}
+            <div className="media-mode-row">
+              <div
+                className="media-mode"
+                role="group"
+                aria-label={tr("Mode pemutaran")}
+              >
+                {(["audio", "video"] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    aria-pressed={playback.mode === mode}
+                    disabled={switching || playback.loading}
+                    onClick={async () => {
+                      setSwitching(true);
+                      setError("");
+                      try {
+                        await changePlayback("set_video_mode", mode);
+                      } catch (e) {
+                        setError(errorText(e));
+                      } finally {
+                        setSwitching(false);
+                      }
+                    }}
+                  >
+                    {mode === "audio" ? tr("Audio") : tr("Video")}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="expand-video-btn"
+                title={tr("Layar Video Karaoke")}
+                disabled={switching || playback.loading || isLocalTrack}
+                onClick={() => {
+                  setPhase("closed");
+                  setTimeout(
+                    () => window.dispatchEvent(new Event("open-karaoke")),
+                    40,
+                  );
+                }}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+                </svg>
+                {tr("Layar Besar")}
+              </button>
             </div>
           )}
           <div
@@ -279,26 +345,66 @@ export function NowPlaying() {
           <div className="now-playing-meta-row">
             <div>
               <h2>{track.title}</h2>
-              <p>{track.channel}</p>
-              {playback.state?.audioInfo && (
-                <span
-                  className={
-                    playback.state.audioInfo.lossless
-                      ? "audio-quality-pill is-lossless"
-                      : "audio-quality-pill"
-                  }
+              {track.channel && !isLocalTrack ? (
+                <button
+                  type="button"
+                  className="np-channel-link"
+                  title={tr("Lihat channel uploader")}
+                  onClick={() => openChannel(track.channel, track.id)}
                 >
-                  {playback.state.audioInfo.lossless ? "LOSSLESS · " : ""}
-                  {playback.state.audioInfo.codec}
-                  {playback.state.audioInfo.sampleRate
-                    ? ` · ${(playback.state.audioInfo.sampleRate / 1000).toFixed(1)} kHz`
-                    : ""}
-                  {!playback.state.audioInfo.lossless &&
-                  playback.state.audioInfo.bitrateKbps
-                    ? ` · ${playback.state.audioInfo.bitrateKbps} kbps`
-                    : ""}
-                </span>
+                  {track.channel} ›
+                </button>
+              ) : (
+                <p>{track.channel}</p>
               )}
+              <div className="np-badges-row">
+                {playback.state?.audioInfo && (
+                  <span
+                    className={
+                      playback.state.audioInfo.lossless
+                        ? "audio-quality-pill is-lossless"
+                        : "audio-quality-pill"
+                    }
+                  >
+                    {playback.state.audioInfo.lossless ? "LOSSLESS · " : ""}
+                    {playback.state.audioInfo.codec}
+                    {playback.state.audioInfo.sampleRate
+                      ? ` · ${(playback.state.audioInfo.sampleRate / 1000).toFixed(1)} kHz`
+                      : ""}
+                    {!playback.state.audioInfo.lossless &&
+                    playback.state.audioInfo.bitrateKbps
+                      ? ` · ${playback.state.audioInfo.bitrateKbps} kbps`
+                      : ""}
+                  </span>
+                )}
+                <span className="ab-loop-mini" role="group" aria-label="A-B Loop">
+                  <button
+                    type="button"
+                    className={abLoop.pointA !== null ? "is-active" : undefined}
+                    title={tr("Tandai awal loop (A)")}
+                    onClick={setLoopA}
+                  >
+                    A{abLoop.pointA !== null ? ` ${formatLoopTime(abLoop.pointA)}` : ""}
+                  </button>
+                  <button
+                    type="button"
+                    className={abLoop.pointB !== null ? "is-active" : undefined}
+                    title={tr("Tandai akhir loop (B)")}
+                    onClick={setLoopB}
+                  >
+                    B{abLoop.pointB !== null ? ` ${formatLoopTime(abLoop.pointB)}` : ""}
+                  </button>
+                  {(abLoop.pointA !== null || abLoop.pointB !== null) && (
+                    <button
+                      type="button"
+                      title={tr("Hapus A-B Loop")}
+                      onClick={clearAbLoop}
+                    >
+                      ✕
+                    </button>
+                  )}
+                </span>
+              </div>
             </div>
             <div className="now-playing-feedback" role="group" aria-label={tr("Umpan balik lagu")}>
               <button
@@ -432,6 +538,26 @@ export function NowPlaying() {
             <div className="mobile-sheet-transport">
               <button
                 type="button"
+                className="icon-button mobile-sheet-aux"
+                aria-label={tr("Acak antrean")}
+                title={tr("Acak antrean")}
+                disabled={playback.loading}
+                onClick={async () => {
+                  try {
+                    await invoke("shuffle_queue");
+                    window.dispatchEvent(new Event("queue-changed"));
+                    showToast(tr("Antrean diacak."));
+                  } catch (err) {
+                    setError(errorText(err));
+                  }
+                }}
+              >
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5" />
+                </svg>
+              </button>
+              <button
+                type="button"
                 className="icon-button"
                 aria-label={tr("Lagu sebelumnya")}
                 disabled={playback.loading}
@@ -492,6 +618,34 @@ export function NowPlaying() {
                 }
               >
                 <Icon name="next" />
+              </button>
+              <button
+                type="button"
+                className={`icon-button mobile-sheet-aux ${
+                  playback.state?.repeat && playback.state.repeat !== "off"
+                    ? "is-repeat-on"
+                    : ""
+                }`}
+                aria-label={tr("Ulang")}
+                title={tr("Ulang")}
+                disabled={playback.loading}
+                onClick={async () => {
+                  const modes: RepeatMode[] = ["off", "once", "song", "queue"];
+                  const cur = playback.state?.repeat ?? "off";
+                  const nextMode = modes[(modes.indexOf(cur) + 1) % modes.length];
+                  try {
+                    await invoke("set_playback_options", {
+                      repeat: nextMode,
+                      autoplay: playback.state?.autoplay ?? true,
+                    });
+                  } catch (err) {
+                    setError(errorText(err));
+                  }
+                }}
+              >
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                  <path d="M4 10V8a3 3 0 0 1 3-3h13m-4-3 4 3-4 3M20 14v2a3 3 0 0 1-3 3H4m4-3-4 3 4 3" />
+                </svg>
               </button>
             </div>
           </div>

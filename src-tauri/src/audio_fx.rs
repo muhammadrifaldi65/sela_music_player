@@ -21,6 +21,12 @@ pub struct AudioEffects {
     pub audio_quality: String,
     #[serde(default)]
     pub direct_audio: bool,
+    #[serde(default)]
+    pub vocal_remover: bool,
+    #[serde(default)]
+    pub pitch_semitones: i8,
+    #[serde(default)]
+    pub studio_clarity: bool,
 }
 
 impl Default for AudioEffects {
@@ -34,6 +40,9 @@ impl Default for AudioEffects {
             crossfade_secs: 0,
             audio_quality: default_audio_quality(),
             direct_audio: false,
+            vocal_remover: false,
+            pitch_semitones: 0,
+            studio_clarity: false,
         }
     }
 }
@@ -68,6 +77,9 @@ pub fn validate(fx: &AudioEffects) -> Result<(), String> {
     if !matches!(fx.audio_quality.as_str(), "saver" | "standard" | "highest") {
         return Err("Pilihan kualitas audio tidak valid.".into());
     }
+    if !(-6..=6).contains(&fx.pitch_semitones) {
+        return Err("Transpose nada harus antara -6 dan +6 semitone.".into());
+    }
     Ok(())
 }
 
@@ -98,20 +110,42 @@ pub fn persist(db: &Connection, fx: &AudioEffects) -> Result<(), String> {
 }
 
 pub fn build_af_string(fx: &AudioEffects) -> String {
-    // Direct / Bit-Perfect bypass disables all DSP filters for uncolored audio output.
-    if fx.direct_audio {
+    // Direct / Bit-Perfect bypass disables all DSP filters for uncolored audio output,
+    // unless Karaoke Vocal Remover or Pitch Transpose is explicitly active.
+    if fx.direct_audio && !fx.vocal_remover && fx.pitch_semitones == 0 {
         return String::new();
     }
     let mut filters = Vec::new();
-    if fx.enabled {
-        for (freq, gain) in BAND_FREQS.iter().zip(fx.bands.iter()) {
-            if gain.abs() >= 0.05 {
-                filters.push(format!("equalizer=f={freq}:t=q:w=1.1:g={gain:.1}"));
+    if fx.vocal_remover {
+        // Center-channel phase cancellation reduces dead-center lead vocals cleanly across all libmpv builds.
+        filters.push("pan=stereo|c0=c0-0.95*c1|c1=c1-0.95*c0".into());
+    }
+    if fx.pitch_semitones != 0 {
+        let factor = 2.0_f64.powf(fx.pitch_semitones as f64 / 12.0);
+        let shifted_rate = (48000.0 * factor).round() as u32;
+        let tempo_comp = (1.0 / factor).clamp(0.5, 2.0);
+        filters.push(format!(
+            "aresample=48000,asetrate={shifted_rate},aresample=48000,atempo={tempo_comp:.5}"
+        ));
+    }
+    if !fx.direct_audio {
+        if fx.enabled {
+            for (freq, gain) in BAND_FREQS.iter().zip(fx.bands.iter()) {
+                if gain.abs() >= 0.05 {
+                    filters.push(format!("equalizer=f={freq}:t=q:w=1.1:g={gain:.1}"));
+                }
             }
         }
-    }
-    if fx.normalize {
-        filters.push("dynaudnorm=f=150:g=15:p=0.9:m=5".into());
+        if fx.studio_clarity {
+            // Hi-Res Studio Clarity: subtle stereo soundstage widening + crisp treble air & tight low-end definition.
+            filters.push("extrastereo=m=1.18".into());
+            filters.push("equalizer=f=65:t=q:w=1.2:g=1.8".into());
+            filters.push("equalizer=f=3200:t=q:w=1.4:g=1.4".into());
+            filters.push("equalizer=f=11500:t=q:w=1.3:g=2.4".into());
+        }
+        if fx.normalize {
+            filters.push("dynaudnorm=f=150:g=15:p=0.9:m=5".into());
+        }
     }
     if filters.is_empty() {
         String::new()
@@ -163,9 +197,27 @@ mod tests {
             crossfade_secs: 4,
             audio_quality: "highest".into(),
             direct_audio: true,
+            vocal_remover: false,
+            pitch_semitones: 0,
+            studio_clarity: false,
         };
         assert_eq!(build_af_string(&custom), "");
         persist(&db, &custom).unwrap();
         assert_eq!(read(&db), custom);
+
+        let mut studio = AudioEffects::default();
+        studio.studio_clarity = true;
+        assert!(build_af_string(&studio).contains("extrastereo=m=1.18"));
+
+        let mut karaoke = AudioEffects::default();
+        karaoke.vocal_remover = true;
+        karaoke.pitch_semitones = -2;
+        assert!(validate(&karaoke).is_ok());
+        let kaf = build_af_string(&karaoke);
+        assert!(kaf.contains("pan=stereo"));
+        assert!(kaf.contains("asetrate="));
+        assert!(kaf.contains("atempo="));
+        karaoke.pitch_semitones = 9;
+        assert!(validate(&karaoke).is_err());
     }
 }

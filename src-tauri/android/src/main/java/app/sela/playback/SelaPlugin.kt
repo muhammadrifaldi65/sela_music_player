@@ -113,6 +113,7 @@ class SelaPlugin(private val activity: Activity) : Plugin(activity) {
             return
         }
         Source.audioQuality = quality
+        PlaybackService.instance?.clearPrefetch()
         invoke.resolve(JSObject())
     }
     @Command fun shareFile(invoke: Invoke) {

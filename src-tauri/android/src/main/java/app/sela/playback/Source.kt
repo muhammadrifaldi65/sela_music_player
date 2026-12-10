@@ -71,7 +71,7 @@ internal object Source {
         val artworkData: ByteArray?,
         val related: List<JSONObject>,
     )
-    private fun fetchArtwork(url: String?): ByteArray? {
+    internal fun fetchArtwork(url: String?): ByteArray? {
         if (url.isNullOrBlank() || !url.startsWith("https://")) return null
         return runCatching {
             val req = okhttp3.Request.Builder().url(url).header("User-Agent", "Mozilla/5.0").build()
@@ -194,8 +194,7 @@ internal object Source {
             .maxByOrNull { it.width * it.height }
             ?.url
             ?: fallbackThumb
-        val artworkBytes = fetchArtwork(artworkUrl) ?: if (artworkUrl != fallbackThumb) fetchArtwork(fallbackThumb) else null
-        return Resolved(uri, mime, artworkUrl, artworkBytes,
+        return Resolved(uri, mime, artworkUrl, null,
             info.relatedItems.filterIsInstance<StreamInfoItem>().mapNotNull(::track))
     }
 }
