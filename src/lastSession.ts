@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { playback, playTrack, type Entry, type Track } from "./playback";
+import { playback, playTrack, type Entry, type Track } from "./playback.svelte";
 
 const STORAGE_KEY = "sela.lastSession.v1";
 

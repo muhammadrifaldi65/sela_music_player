@@ -1,4 +1,4 @@
-import type { Track } from "./playback";
+import type { Track } from "./playback.svelte";
 
 // Round-robin, skipping duplicates before advancing to the next genre.
 export function balanceTracks(groups: Track[][], limit = 24): Track[] {

@@ -49,10 +49,10 @@ mod platform {
                         if let Ok(button) = args.Button() {
                             match button {
                                 SystemMediaTransportControlsButton::Play => {
-                                    let _ = crate::desktop::set_paused(false, app_handle.clone());
+                                    let _ = crate::desktop::set_paused_sync(false, app_handle.clone());
                                 }
                                 SystemMediaTransportControlsButton::Pause => {
-                                    let _ = crate::desktop::set_paused(true, app_handle.clone());
+                                    let _ = crate::desktop::set_paused_sync(true, app_handle.clone());
                                 }
                                 SystemMediaTransportControlsButton::Next => {
                                     crate::desktop::hotkey(&app_handle, 1);

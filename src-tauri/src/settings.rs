@@ -4,6 +4,10 @@ use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 use tauri::Manager;
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Appearance {
@@ -15,6 +19,8 @@ pub struct Appearance {
     pub glow: f64,
     pub text_size: f64,
     pub animations: bool,
+    #[serde(default)]
+    pub ambient_glow: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -47,6 +53,10 @@ pub struct AppSettings {
     pub record_history: bool,
     pub initial_mode: String,
     pub initial_volume: f64,
+    #[serde(default = "default_true")]
+    pub prevent_sleep: bool,
+    #[serde(default)]
+    pub auto_pause_other_apps: bool,
     pub appearance: Appearance,
     pub hotkeys: Hotkeys,
 }
@@ -60,6 +70,8 @@ impl Default for AppSettings {
             record_history: true,
             initial_mode: "audio".into(),
             initial_volume: 80.0,
+            prevent_sleep: true,
+            auto_pause_other_apps: false,
             appearance: Appearance {
                 accent: "#a8c9f5".into(),
                 background: "#121316".into(),
@@ -69,6 +81,7 @@ impl Default for AppSettings {
                 glow: 16.0,
                 text_size: 16.0,
                 animations: true,
+                ambient_glow: false,
             },
             hotkeys: Hotkeys {
                 enabled: false,
@@ -291,6 +304,9 @@ pub fn save_app_settings(
         return Err(error);
     }
     *current = settings.clone();
+    drop(current);
+    #[cfg(not(target_os = "android"))]
+    crate::win_native::refresh_inhibit_from_settings(&app, crate::desktop::is_currently_playing(&app));
     if let Some(status) = app.try_state::<SettingsStatus>() {
         if let Ok(mut status) = status.0.lock() {
             *status = None;

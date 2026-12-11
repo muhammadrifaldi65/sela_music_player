@@ -776,6 +776,101 @@ export const english: Record<string, string> = {
     "Collection Auto-Backup & Smoother Android Autoplay",
   "Cadangan otomatis playlist & lagu disukai (1-klik pulihkan) dan perbaikan stabilitas autoplay offline/online di Android.":
     "Automatic playlist & liked-song backups (1-click restore) plus offline/online Android autoplay stability fixes.",
+  "Dijeda · disembunyikan": "Paused · hidden",
+  "Umum & Privasi": "General & Privacy",
+  "Aktifkan Discord Rich Presence": "Enable Discord Rich Presence",
+  "Tampilkan lagu yang sedang kamu dengarkan di profil Discord desktop.":
+    "Show what you're listening to on your Discord desktop profile.",
+  "Tetap tampil saat dijeda": "Show when paused",
+  "Pertahankan kartu aktivitas saat lagu dijeda (progress bar otomatis disembunyikan).":
+    "Keep the profile card up while paused (progress bar is hidden automatically).",
+  "Sembunyikan detail lagu": "Hide track details",
+  "Mode privasi: hanya menampilkan \"Listening to Sela\" tanpa judul, artis, sampul, atau tombol.":
+    "Privacy mode: only shows \"Listening to Sela\" without title, artist, cover, or buttons.",
+  "Status & Identitas": "Status & Identity",
+  "Teks status daftar anggota": "Member list status text",
+  "Teks yang tampil di sebelah namamu pada daftar anggota server Discord.":
+    "Text shown next to your name in Discord's server member list.",
+  "Nama aplikasi kustom": "Custom application name",
+  "Mengganti teks setelah \"Listening to\". Kosongkan untuk tetap memakai \"Sela\".":
+    "Replaces the name after \"Listening to\". Leave blank to keep \"Sela\".",
+  "Nama aplikasi": "App name",
+  "Baris 1": "Line 1",
+  "Baris 2": "Line 2",
+  "Tampilan Kartu": "Card Display",
+  "Baris 1 (utama)": "Line 1 (primary)",
+  "Teks tebal paling atas di kartu aktivitas Discord.":
+    "Top bold line on the Discord activity card.",
+  "Teks sekunder tepat di bawah baris utama.":
+    "Secondary line directly beneath line 1.",
+  "Artis / Channel": "Artist / Channel",
+  "Artis (dengan status jeda)": "Artist (with paused state)",
+  "Sembunyikan": "Hide",
+  "Tampilkan sampul lagu": "Show cover artwork",
+  "Menampilkan artwork album/video YouTube di samping teks.":
+    "Display the track artwork next to the text.",
+  "Badge ikon Sela": "Sela corner badge",
+  "Menampilkan ikon kecil Sela di pojok kanan bawah sampul.":
+    "Show the small Sela icon badge in the bottom-right corner of the artwork.",
+  "Baris 3 (teks sampul)": "Line 3 (cover text)",
+  "Tampil di baris ketiga kartu sekaligus tooltip saat kursor diarahkan ke sampul.":
+    "Shown as the third line on the card and as hover text on the artwork.",
+  "Tampilkan progress bar waktu": "Show playback progress bar",
+  "Menampilkan durasi berjalan secara real-time saat lagu diputar.":
+    "Display elapsed and remaining time bar while playing.",
+  "Tautan Klik": "Clickable Links",
+  "Izinkan teman mengklik teks atau sampul lagu untuk langsung membuka lagu di YouTube Music.":
+    "Allow friends to click lines or artwork to open the song on YouTube Music.",
+  "Tautkan baris 1": "Link line 1",
+  "Tautkan baris 2": "Link line 2",
+  "Tautkan sampul lagu": "Link cover artwork",
+  "Tombol Aksi": "Action Buttons",
+  "Discord menampilkan maksimal 2 tombol aksi pada profilmu untuk dilihat orang lain.":
+    "Discord displays up to 2 action buttons on your profile visible to others.",
+  "Tombol 1": "Button 1",
+  "Tombol 2": "Button 2",
+  "Dengarkan di YouTube Music": "Listen on YouTube Music",
+  "Tidak ada": "None",
+  "PRATINJAU": "PREVIEW",
+  "Pratinjau langsung": "Live preview",
+  "Langsung": "Live",
+  "Contoh": "Sample",
+  "Kartu profil": "Profile card",
+  "Pratinjau kartu Discord": "Discord card preview",
+  "Status di daftar anggota": "Member list status",
+  "Kamu": "You",
+  "Lagu sedang dijeda — kartu disembunyikan sampai diputar lagi.":
+    "Playback is paused — card is hidden until playback resumes.",
+  "Discord Rich Presence nonaktif — aktifkan untuk menampilkan di profilmu.":
+    "Discord Rich Presence is off — enable it to display on your profile.",
+  "Reset ke default": "Reset to default",
+  "Layar Penuh Lirik": "Fullscreen Lyrics",
+  "Lirik Penuh": "Full Lyrics",
+  "Tutup Layar Penuh Lirik": "Close Fullscreen Lyrics",
+  "Keluar (Esc)": "Exit (Esc)",
+  "Terjemahan": "Translate",
+  "Karaoke": "Karaoke",
+  "Layar Penuh": "Fullscreen",
+  "Normal": "Normal",
+  "Blokir lagu ini": "Block this song",
+  "Blokir artis ini": "Block this artist",
+  "Pilihan khusus dari akun YouTube Music-mu":
+    "Tailored picks from your YouTube Music account",
+  "Ganti akun Google": "Switch Google account",
+  "Selesaikan masuk dengan akun baru di jendela Google…":
+    "Finish signing in with your new account in the Google window…",
+  "Per kata": "Word by word",
+  "Tersinkron otomatis · {time}": "Auto-synced · {time}",
+  "Lagu Disukai & Playlist tersinkron otomatis.":
+    "Liked Songs & Playlists stay auto-synced.",
+  "Sedang menyinkronkan Lagu Disukai & Playlist di latar belakang…":
+    "Syncing Liked Songs & Playlists in background…",
+  "Segarkan Feed Akun": "Refresh Account Feed",
+  "Keluar dari akun": "Sign out",
+  "Menyegarkan rekomendasi akun YouTube Music…":
+    "Refreshing YouTube Music feed…",
+  "Pemutar": "Player",
+  "Yang baru di v0.4.0": "What's new in v0.4.0",
 };
 export const errorMessages: Record<string, [string, string]> = {
   SETTINGS_LANGUAGE: ["Bahasa tidak valid.", "Invalid language."],

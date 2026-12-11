@@ -67,6 +67,84 @@ pub extern "system" fn Java_app_sela_playback_SelaPlugin_nativeStore(
     }
 }
 
+#[no_mangle]
+pub extern "system" fn Java_app_sela_playback_SelaPlugin_nativeRadio(
+    mut env: JNIEnv,
+    _class: JClass,
+    video_id: JString,
+) -> jstring {
+    let result = (|| -> Result<Value, String> {
+        let vid: String = env
+            .get_string(&video_id)
+            .map_err(|e| e.to_string())?
+            .into();
+        if vid.len() != 11
+            || !vid
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            return Err("Invalid video id".into());
+        }
+        let (region, ytm_cookie) = {
+            let db = DATABASE
+                .get()
+                .ok_or("Database is not ready")?
+                .lock()
+                .map_err(|e| e.to_string())?;
+            let r = crate::discovery::read_region_and_reset(&db)
+                .map(|(reg, _)| reg)
+                .unwrap_or_else(|_| crate::discovery::DEFAULT_REGION.to_string());
+            let c = crate::ytm_auth::active_cookie(&db);
+            (r, c)
+        };
+        let auth = ytm_cookie
+            .as_deref()
+            .and_then(crate::ytm_auth::sapisidhash_header);
+        let candidates = tauri::async_runtime::block_on(crate::recommendations::radio_with_auth(
+            &vid,
+            &region,
+            ytm_cookie.as_deref(),
+            auth.as_deref(),
+        ))?;
+        let filtered: Vec<crate::library::Track> = {
+            let db = DATABASE
+                .get()
+                .ok_or("Database is not ready")?
+                .lock()
+                .map_err(|e| e.to_string())?;
+            crate::blocked::filter_tracks(&db, candidates)
+                .into_iter()
+                .take(24)
+                .collect()
+        };
+        serde_json::to_value(filtered).map_err(|e| e.to_string())
+    })();
+    let response = match result {
+        Ok(value) => json!({"ok":true,"value":value}),
+        Err(error) => json!({"ok":false,"error":error}),
+    };
+    match env.new_string(response.to_string()) {
+        Ok(value) => value.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+pub async fn ytm_login(app: &tauri::AppHandle) -> Result<Option<String>, String> {
+    let response = call(app, "ytmLogin", json!({})).await?;
+    if response.get("cancelled").and_then(Value::as_bool) == Some(true) {
+        return Ok(None);
+    }
+    Ok(response
+        .get("cookie")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .filter(|s| !s.is_empty()))
+}
+
+pub async fn ytm_clear_cookies(app: &tauri::AppHandle) {
+    let _ = call(app, "ytmClearCookies", json!({})).await;
+}
+
 async fn call(app: &tauri::AppHandle, command: &str, payload: Value) -> Result<Value, String> {
     app.state::<Native>()
         .0

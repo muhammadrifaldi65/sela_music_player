@@ -1,8 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
-import { changePlayback, playback, playTrack } from "./playback";
-import { submitTrackFeedback, getTrackFeedback } from "./GenreDiscovery";
+import { changePlayback, playback, playTrack } from "./playback.svelte";
+import { submitTrackFeedback, getTrackFeedback } from "./genreDiscovery.svelte";
 import { getSavedSession, resumeSavedSession } from "./lastSession";
-import { showToast } from "./toast";
+import { showToast } from "./toast.svelte";
 import { translate, resolveLocale } from "./translations";
 
 let initialized = false;

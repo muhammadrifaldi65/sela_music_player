@@ -22,7 +22,12 @@ pub struct LyricState {
     resolved_provider: Option<String>,
     providers: Vec<ProviderState>,
 }
-const PROVIDERS: [(&str, &str); 3] = [("lrclib", "LRCLIB"), ("kugou", "KuGou"), ("lyricsplus", "LyricsPlus")];
+const PROVIDERS: [(&str, &str); 4] = [
+    ("lrclib", "LRCLIB"),
+    ("lyricsplus", "LyricsPlus"),
+    ("netease", "Netease"),
+    ("kugou", "KuGou"),
+];
 #[derive(Clone, Serialize)]
 pub struct ProviderState {
     id: String,
@@ -143,8 +148,9 @@ impl Cache {
     #[cfg(test)]
     fn finish(&mut self, id: &str, generation: u64, result: Result<Vec<Value>, String>, now: Instant) -> bool {
         let accepted = self.finish_provider(id, generation, "lrclib", result, now);
-        self.finish_provider(id, generation, "kugou", Ok(vec![]), now);
         self.finish_provider(id, generation, "lyricsplus", Ok(vec![]), now);
+        self.finish_provider(id, generation, "netease", Ok(vec![]), now);
+        self.finish_provider(id, generation, "kugou", Ok(vec![]), now);
         accepted
     }
 }
@@ -226,6 +232,14 @@ fn best_search_match<'a>(
             let synced = |v: &Value| v["syncedLyrics"].as_str().is_some_and(has_timestamps);
             if synced(a) != synced(b) {
                 return synced(b).cmp(&synced(a));
+            }
+            let word_synced = |v: &Value| {
+                v["wordLines"]
+                    .as_array()
+                    .is_some_and(|arr| !arr.is_empty())
+            };
+            if word_synced(a) != word_synced(b) {
+                return word_synced(b).cmp(&word_synced(a));
             }
             let distance = |v: &Value| {
                 duration.map_or(0.0, |d| {
@@ -409,8 +423,23 @@ async fn search_provider(provider: &str, title: &str, artist: &str) -> Result<Ve
     match provider {
         "lrclib" => search(title, artist).await,
         "kugou" => search_kugou(title, artist).await,
+        "netease" => search_netease(title, artist).await,
         "lyricsplus" => {
-            let value = provider_json("https://lyricsplus.prjktla.my.id/v2/lyrics/get", &[("title", title), ("artist", artist)]).await?;
+            let value = match provider_json(
+                "https://lyricsplus.binimum.org/v2/lyrics/get",
+                &[("title", title), ("artist", artist)],
+            )
+            .await
+            {
+                Ok(v) if !v.is_null() => v,
+                _ => {
+                    provider_json(
+                        "https://lyricsplus.prjktla.my.id/v2/lyrics/get",
+                        &[("title", title), ("artist", artist)],
+                    )
+                    .await?
+                }
+            };
             lyricsplus_result(&value)
         }
         _ => Err("provider".into()),
@@ -422,23 +451,137 @@ fn lyricsplus_result(value: &Value) -> Result<Vec<Value>, String> {
     let metadata = &value["metadata"];
     let title = metadata["title"].as_str().ok_or("response")?;
     let artist = metadata["artist"].as_str().ok_or("response")?;
+    let is_word = value["type"].as_str() == Some("Word");
     let synchronized = matches!(value["type"].as_str(), Some("Word" | "Line"));
     let mut plain = String::new();
     let mut lrc = String::new();
+    let mut word_lines: Vec<Value> = Vec::new();
     for line in lines {
         let Some(text) = line["text"].as_str().filter(|s| !s.trim().is_empty()) else { continue; };
         if !plain.is_empty() { plain.push('\n'); }
         plain.push_str(text);
         if synchronized {
-            if let Some(time) = line["time"].as_f64().filter(|t| t.is_finite() && (0.0..=86400000.0).contains(t)) {
-                let centiseconds = (time / 10.0).round() as u64;
+            if let Some(time_ms) = line["time"].as_f64().filter(|t| t.is_finite() && (0.0..=86400000.0).contains(t)) {
+                let centiseconds = (time_ms / 10.0).round() as u64;
                 use std::fmt::Write;
                 let _ = writeln!(lrc, "[{:02}:{:02}.{:02}]{}", centiseconds / 6000, centiseconds / 100 % 60, centiseconds % 100, text);
+                if is_word {
+                    if let Some(syllabus) = line["syllabus"].as_array() {
+                        let words: Vec<Value> = syllabus
+                            .iter()
+                            .filter_map(|w| {
+                                let w_text = w["text"].as_str()?;
+                                let w_start = w["time"].as_f64()?.max(0.0) / 1000.0;
+                                let w_dur = w["duration"].as_f64().unwrap_or(200.0).max(40.0) / 1000.0;
+                                let bg = w["isBackground"].as_bool().unwrap_or(false);
+                                Some(serde_json::json!({
+                                    "text": w_text,
+                                    "start": w_start,
+                                    "end": w_start + w_dur,
+                                    "bg": bg,
+                                }))
+                            })
+                            .collect();
+                        if !words.is_empty() {
+                            let dur_ms = line["duration"].as_f64().unwrap_or(2500.0).max(100.0);
+                            word_lines.push(serde_json::json!({
+                                "time": time_ms / 1000.0,
+                                "end": (time_ms + dur_ms) / 1000.0,
+                                "text": text,
+                                "words": words,
+                            }));
+                        }
+                    }
+                }
             }
         }
     }
-    Ok(vec![serde_json::json!({"trackName":title,"artistName":artist,"plainLyrics":plain,
-        "syncedLyrics": if has_timestamps(&lrc) { Some(lrc) } else { None }, "instrumental":false})])
+    Ok(vec![serde_json::json!({
+        "trackName": title,
+        "artistName": artist,
+        "plainLyrics": plain,
+        "syncedLyrics": if has_timestamps(&lrc) { Some(lrc) } else { None },
+        "wordLines": if word_lines.is_empty() { Value::Null } else { Value::Array(word_lines) },
+        "instrumental": false
+    })])
+}
+
+async fn search_netease(title: &str, artist: &str) -> Result<Vec<Value>, String> {
+    static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
+    let query = format!("{title} {artist}");
+    let resp = CLIENT
+        .post("https://music.163.com/api/search/get")
+        .form(&[("s", query.as_str()), ("type", "1"), ("limit", "6"), ("offset", "0")])
+        .header("User-Agent", "Sela/0.3.0")
+        .header("Referer", "https://music.163.com/")
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(|_| "network".to_string())?;
+    if !resp.status().is_success() {
+        return Err("provider".into());
+    }
+    let body: Value = resp.json().await.map_err(|_| "response".to_string())?;
+    let songs = body
+        .pointer("/result/songs")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut results = Vec::new();
+    for song in songs.into_iter().take(4) {
+        let Some(id) = song.get("id").and_then(Value::as_u64) else { continue; };
+        let song_name = song.get("name").and_then(Value::as_str).unwrap_or_default();
+        let singer = song
+            .pointer("/artists/0/name")
+            .and_then(Value::as_str)
+            .unwrap_or(artist);
+        if folded(song_name) != folded(title) {
+            continue;
+        }
+        let lyric_resp = CLIENT
+            .get(format!("https://music.163.com/api/song/lyric?id={id}&lv=1&kv=1&tv=-1"))
+            .header("User-Agent", "Sela/0.3.0")
+            .header("Referer", "https://music.163.com/")
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await
+            .map_err(|_| "network".to_string())?;
+        if !lyric_resp.status().is_success() {
+            continue;
+        }
+        let lyric_json: Value = match lyric_resp.json().await {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        let lrc = lyric_json.pointer("/lrc/lyric").and_then(Value::as_str).unwrap_or_default();
+        if lrc.trim().is_empty() {
+            continue;
+        }
+        let plain: String = lrc
+            .lines()
+            .map(|l| {
+                let mut rest = l.trim();
+                while let Some(after) = rest.strip_prefix('[').and_then(|s| s.split_once(']').map(|(_, r)| r)) {
+                    rest = after.trim();
+                }
+                rest
+            })
+            .filter(|l| !l.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        results.push(serde_json::json!({
+            "trackName": song_name,
+            "artistName": singer,
+            "duration": song.get("duration").and_then(Value::as_f64).map(|d| d / 1000.0),
+            "syncedLyrics": if has_timestamps(lrc) { Some(lrc) } else { None },
+            "plainLyrics": plain,
+            "instrumental": false,
+        }));
+        if results.len() >= 2 {
+            break;
+        }
+    }
+    Ok(results)
 }
 async fn search_kugou(title: &str, artist: &str) -> Result<Vec<Value>, String> {
     let keyword = format!("{artist} - {title}");

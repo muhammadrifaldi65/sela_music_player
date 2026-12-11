@@ -1,6 +1,7 @@
 #[cfg(not(target_os = "android"))]
 mod audio_fx;
 mod backup;
+mod blocked;
 mod channel;
 mod community;
 #[cfg(not(target_os = "android"))]
@@ -34,6 +35,7 @@ mod recommendations;
 mod scrobbling;
 mod settings;
 mod smart_mix;
+mod suggestions;
 #[cfg(not(target_os = "android"))]
 mod smtc;
 mod sync;
@@ -41,7 +43,10 @@ mod updater;
 #[cfg(not(target_os = "android"))]
 mod video_surface;
 #[cfg(not(target_os = "android"))]
+mod win_native;
+#[cfg(not(target_os = "android"))]
 mod youtube;
+mod ytm_auth;
 #[cfg(not(target_os = "android"))]
 use desktop::*;
 #[cfg(target_os = "android")]
@@ -316,13 +321,22 @@ async fn start_song_radio(
     store: tauri::State<'_, Store>,
     app: tauri::AppHandle,
 ) -> Result<Vec<library::Entry>, String> {
-    let region = {
+    let (region, ytm_cookie) = {
         let db = store.0.lock().map_err(|e| e.to_string())?;
-        discovery::read_region_and_reset(&db)
+        let r = discovery::read_region_and_reset(&db)
             .map(|(r, _)| r)
-            .unwrap_or_else(|_| discovery::DEFAULT_REGION.to_string())
+            .unwrap_or_else(|_| discovery::DEFAULT_REGION.to_string());
+        let c = ytm_auth::active_cookie(&db);
+        (r, c)
     };
-    let candidates = recommendations::radio_in(&track.id, &region).await?;
+    let ytm_auth_hdr = ytm_cookie.as_deref().and_then(ytm_auth::sapisidhash_header);
+    let candidates = recommendations::radio_with_auth(
+        &track.id,
+        &region,
+        ytm_cookie.as_deref(),
+        ytm_auth_hdr.as_deref(),
+    )
+    .await?;
     let mut tracks = vec![track.clone()];
     let mut seen = std::collections::HashSet::new();
     seen.insert(track.id.clone());
@@ -603,6 +617,8 @@ pub fn run() {
         preferences::initialize(&db)?;
         discovery::initialize(&db)?;
         offline::initialize(&db)?;
+        blocked::initialize(&db)?;
+        ytm_auth::initialize(&db)?;
         #[cfg(not(target_os = "android"))]
         local_library::initialize(&db)?;
         settings::initialize(&db)?;
@@ -617,7 +633,10 @@ pub fn run() {
         scrobbling::initialize(&db)?;
         let db = Arc::new(Mutex::new(db));
         #[cfg(target_os = "android")]
-        mobile::initialize(db.clone())?;
+        {
+            mobile::initialize(db.clone())?;
+            ytm_auth::spawn_auto_sync_loop(app.handle().clone());
+        }
         app.manage(Store(db));
         #[cfg(not(target_os = "android"))]
         { scrobbling::setup(app.handle())?; desktop::setup(app)?; settings::setup(app.handle())?; }
@@ -707,6 +726,7 @@ pub fn run() {
         get_audio_effects,
         set_audio_effects,
         set_mini_player,
+        set_mini_compact,
         settings::get_app_settings,
         settings::get_settings_status,
         settings::save_app_settings,
@@ -729,7 +749,16 @@ pub fn run() {
         play_local_queue,
         backup::list_auto_backups,
         backup::create_backup_now,
-        backup::restore_auto_backup
+        backup::restore_auto_backup,
+        blocked::list_blocked_items,
+        blocked::block_item,
+        blocked::unblock_item,
+        suggestions::search_suggestions,
+        ytm_auth::ytm_status,
+        ytm_auth::ytm_open_login,
+        ytm_auth::ytm_sign_in_cookie,
+        ytm_auth::ytm_sync_library,
+        ytm_auth::ytm_logout
     ]);
     #[cfg(target_os = "android")]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -813,7 +842,16 @@ pub fn run() {
         open_external_url,
         backup::list_auto_backups,
         backup::create_backup_now,
-        backup::restore_auto_backup
+        backup::restore_auto_backup,
+        blocked::list_blocked_items,
+        blocked::block_item,
+        blocked::unblock_item,
+        suggestions::search_suggestions,
+        ytm_auth::ytm_status,
+        ytm_auth::ytm_open_login,
+        ytm_auth::ytm_sign_in_cookie,
+        ytm_auth::ytm_sync_library,
+        ytm_auth::ytm_logout
     ]);
     builder
         .run(tauri::generate_context!())

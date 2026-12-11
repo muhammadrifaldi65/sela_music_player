@@ -1,13 +1,27 @@
 package app.sela.playback
 
+import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.Dialog
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
 import android.util.Base64
+import android.view.Gravity
+import android.view.ViewGroup
+import android.view.Window
+import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.activity.result.ActivityResult
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.media3.common.util.UnstableApi
 import app.tauri.annotation.ActivityCallback
@@ -19,25 +33,40 @@ import app.tauri.plugin.Plugin
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 @UnstableApi
 @TauriPlugin
 class SelaPlugin(private val activity: Activity) : Plugin(activity) {
     companion object {
         @JvmStatic external fun nativeStore(request: String): String
+        @JvmStatic external fun nativeRadio(videoId: String): String
+        private const val YTM_LOGIN_URL =
+            "https://accounts.google.com/ServiceLogin?service=youtube&passive=false&continue=https://music.youtube.com/"
+        private const val CHROME_MOBILE_UA =
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
     }
     private val main = Handler(Looper.getMainLooper())
     private val searches = Executors.newSingleThreadExecutor()
     private val downloads = Executors.newSingleThreadExecutor()
-    private fun withService(invoke: Invoke, action: (PlaybackService) -> Unit) {
+    private fun withService(invoke: Invoke, foreground: Boolean = false, action: (PlaybackService) -> Unit) {
         main.post {
             val actionRunner: (PlaybackService) -> Unit = { service ->
                 try { action(service) } catch (failure: Exception) { invoke.reject(failure.message ?: "Perintah gagal") }
             }
             PlaybackService.instance?.let(actionRunner) ?: run {
                 PlaybackService.waiting.add(actionRunner)
-                try { activity.startService(Intent(activity, PlaybackService::class.java)) }
-                catch (failure: Exception) { PlaybackService.waiting.remove(actionRunner); invoke.reject(failure.message) }
+                try {
+                    val intent = Intent(activity, PlaybackService::class.java)
+                    if (foreground) {
+                        ContextCompat.startForegroundService(activity, intent)
+                    } else {
+                        activity.startService(intent)
+                    }
+                } catch (failure: Exception) {
+                    PlaybackService.waiting.remove(actionRunner)
+                    invoke.reject(failure.message)
+                }
             }
         }
     }
@@ -48,7 +77,7 @@ class SelaPlugin(private val activity: Activity) : Plugin(activity) {
             catch (failure: Exception) { invoke.reject(failure.message ?: "Pencarian gagal") }
         }
     }
-    @Command fun play(invoke: Invoke) = withService(invoke) { service ->
+    @Command fun play(invoke: Invoke) = withService(invoke, foreground = true) { service ->
         val args = invoke.getArgs()
         service.play(args.getJSONObject("track"), if (args.isNull("entryId")) null else args.getLong("entryId")) {
             if (it == null) invoke.resolve(JSObject()) else invoke.reject(it)
@@ -58,7 +87,7 @@ class SelaPlugin(private val activity: Activity) : Plugin(activity) {
         it.sync(PlaybackService.store(JSONObject().put("action", "snapshot")) as JSONObject); invoke.resolve(JSObject())
     }
     @Command fun playbackState(invoke: Invoke) = withService(invoke) { invoke.resolve(JSObject(it.state().toString())) }
-    @Command fun setPaused(invoke: Invoke) = withService(invoke) {
+    @Command fun setPaused(invoke: Invoke) = withService(invoke, foreground = !invoke.getArgs().optBoolean("paused", true)) {
         if (invoke.getArgs().getBoolean("paused")) it.player.pause() else it.player.play()
         invoke.resolve(JSObject())
     }
@@ -151,8 +180,145 @@ class SelaPlugin(private val activity: Activity) : Plugin(activity) {
             }
         }
     }
-    @Command fun next(invoke: Invoke) = withService(invoke) { it.advance(1, false); invoke.resolve(JSObject()) }
-    @Command fun previous(invoke: Invoke) = withService(invoke) { it.advance(-1, false); invoke.resolve(JSObject()) }
+
+    private fun readYtmCookieString(): String {
+        val cm = CookieManager.getInstance()
+        val merged = linkedMapOf<String, String>()
+        for (origin in listOf("https://www.youtube.com", "https://music.youtube.com")) {
+            val raw = cm.getCookie(origin) ?: continue
+            raw.split(';').forEach { part ->
+                val idx = part.indexOf('=')
+                if (idx > 0) {
+                    val k = part.substring(0, idx).trim()
+                    val v = part.substring(idx + 1).trim()
+                    if (k.isNotEmpty() && v.isNotEmpty()) merged[k] = v
+                }
+            }
+        }
+        return merged.entries.joinToString("; ") { "${it.key}=${it.value}" }
+    }
+
+    private fun hasSapisid(cookie: String): Boolean {
+        return cookie.contains("__Secure-3PAPISID=") ||
+            cookie.contains("SAPISID=") ||
+            cookie.contains("__Secure-1PAPISID=")
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Command fun ytmLogin(invoke: Invoke) {
+        main.post {
+            try {
+                val settled = AtomicBoolean(false)
+                val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+                dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+
+                val root = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setBackgroundColor(Color.parseColor("#121316"))
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
+                }
+
+                val header = LinearLayout(activity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setBackgroundColor(Color.parseColor("#1a1c21"))
+                    val padH = (16 * activity.resources.displayMetrics.density).toInt()
+                    val padV = (10 * activity.resources.displayMetrics.density).toInt()
+                    setPadding(padH, padV, padH, padV)
+                }
+
+                val titleView = TextView(activity).apply {
+                    text = "Masuk ke YouTube Music"
+                    setTextColor(Color.WHITE)
+                    textSize = 15f
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                }
+
+                val closeBtn = Button(activity).apply {
+                    text = "Tutup"
+                    setTextColor(Color.parseColor("#a8c9f5"))
+                    setBackgroundColor(Color.TRANSPARENT)
+                    setOnClickListener {
+                        dialog.dismiss()
+                    }
+                }
+                header.addView(titleView)
+                header.addView(closeBtn)
+
+                val webView = WebView(activity).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        0,
+                        1f,
+                    )
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.userAgentString = CHROME_MOBILE_UA
+                }
+                val cm = CookieManager.getInstance()
+                cm.setAcceptCookie(true)
+                cm.setAcceptThirdPartyCookies(webView, true)
+
+                fun checkCaptured(url: String?) {
+                    val host = runCatching { Uri.parse(url ?: "").host }.getOrNull()
+                    if (host == "music.youtube.com") {
+                        cm.flush()
+                        val cookie = readYtmCookieString()
+                        if (hasSapisid(cookie) && settled.compareAndSet(false, true)) {
+                            webView.stopLoading()
+                            dialog.dismiss()
+                            invoke.resolve(JSObject().put("cookie", cookie))
+                        }
+                    }
+                }
+
+                webView.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                        return false
+                    }
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        super.onPageFinished(view, url)
+                        checkCaptured(url)
+                    }
+                }
+
+                dialog.setOnDismissListener {
+                    webView.destroy()
+                    if (settled.compareAndSet(false, true)) {
+                        invoke.resolve(JSObject().put("cancelled", true))
+                    }
+                }
+
+                root.addView(header)
+                root.addView(webView)
+                dialog.setContentView(root)
+                dialog.show()
+                // Always start with a clean cookie jar so switching Google accounts never reuses the old account
+                cm.removeAllCookies {
+                    cm.flush()
+                    webView.loadUrl(YTM_LOGIN_URL)
+                }
+            } catch (failure: Exception) {
+                invoke.reject(failure.message ?: "Gagal membuka halaman login Google")
+            }
+        }
+    }
+
+    @Command fun ytmClearCookies(invoke: Invoke) {
+        main.post {
+            runCatching {
+                val cm = CookieManager.getInstance()
+                cm.removeAllCookies { cm.flush() }
+            }
+            invoke.resolve(JSObject())
+        }
+    }
+
+    @Command fun next(invoke: Invoke) = withService(invoke, foreground = true) { it.advance(1, false); invoke.resolve(JSObject()) }
+    @Command fun previous(invoke: Invoke) = withService(invoke, foreground = true) { it.advance(-1, false); invoke.resolve(JSObject()) }
     @Command fun openLocal(invoke: Invoke) {
         main.post {
             try {
@@ -175,7 +341,7 @@ class SelaPlugin(private val activity: Activity) : Plugin(activity) {
                 if (it.moveToFirst()) title = it.getString(0) ?: title
             }
             val track = JSONObject().put("id", uri.toString()).put("title", title).put("channel", JSONObject.NULL)
-            withService(invoke) { service -> service.play(track, null) {
+            withService(invoke, foreground = true) { service -> service.play(track, null) {
                 if (it == null) invoke.resolve(JSObject(track.toString())) else invoke.reject(it)
             } }
         } catch (failure: Exception) { invoke.reject(failure.message ?: "Berkas tidak dapat dibuka") }

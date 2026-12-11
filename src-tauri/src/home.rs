@@ -4,8 +4,8 @@ use serde_json::{json, Value};
 
 #[derive(Serialize)]
 pub struct HomeShelf {
-    pub id: &'static str,
-    pub title: &'static str,
+    pub id: String,
+    pub title: String,
     pub items: Vec<Track>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -211,18 +211,34 @@ pub async fn music_home(
         .map_err(|e| e.to_string())?;
     let mut shelves = vec![
         HomeShelf {
-            id: "new-releases",
-            title: "New releases",
+            id: "new-releases".into(),
+            title: "New releases".into(),
             items: Vec::new(),
             error: None,
         },
         HomeShelf {
-            id: "trending",
-            title: "Trending",
+            id: "trending".into(),
+            title: "Trending".into(),
             items: Vec::new(),
             error: None,
         },
     ];
+    let ytm_task = {
+        let ytm_cookie = store
+            .0
+            .lock()
+            .ok()
+            .and_then(|db| crate::ytm_auth::active_cookie(&db));
+        let ytm_region = resolved_region.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Some(cookie) = ytm_cookie {
+                return crate::ytm_auth::fetch_personalized_home(&cookie, &ytm_region)
+                    .await
+                    .ok();
+            }
+            None
+        })
+    };
     let client_explore = client.clone();
     let region_explore = resolved_region.clone();
     let explore_task = tauri::async_runtime::spawn(async move {
@@ -235,6 +251,7 @@ pub async fn music_home(
     });
     let explore_res = explore_task.await.map_err(|e| e.to_string())?;
     let chart_tracks = chart_task.await.unwrap_or_default();
+    let ytm_home_opt = ytm_task.await.ok().flatten();
     let explore = match explore_res {
         Ok(value) => Some(value),
         Err(error) => {
@@ -254,7 +271,7 @@ pub async fn music_home(
         let Some(explore_val) = explore.as_ref() else {
             continue;
         };
-        let Some(items) = source_shelf(explore_val, shelf.id) else {
+        let Some(items) = source_shelf(explore_val, &shelf.id) else {
             shelf.error = Some("YouTube Music did not provide this category".into());
             continue;
         };
@@ -297,6 +314,39 @@ pub async fn music_home(
         }
         if shelf.items.is_empty() && shelf.error.is_none() {
             shelf.error = Some("No playable songs available in this category".into());
+        }
+    }
+    if let Some(ytm_home) = ytm_home_opt {
+        let mut personal: Vec<HomeShelf> = Vec::new();
+        if !ytm_home.listen_again.is_empty() {
+            personal.push(HomeShelf {
+                id: "ytm-listen-again".into(),
+                title: "Dengarkan lagi (YT Music)".into(),
+                items: ytm_home.listen_again,
+                error: None,
+            });
+        }
+        for (idx, (title, tracks)) in ytm_home.shelves.into_iter().take(2).enumerate() {
+            if !tracks.is_empty() {
+                personal.push(HomeShelf {
+                    id: format!("ytm-shelf-{idx}"),
+                    title,
+                    items: tracks,
+                    error: None,
+                });
+            }
+        }
+        if !personal.is_empty() {
+            personal.extend(shelves);
+            shelves = personal;
+        }
+    }
+    if let Ok(db) = store.0.lock() {
+        let block_set = crate::blocked::BlockSet::load(&db);
+        if !block_set.is_empty() {
+            for shelf in &mut shelves {
+                shelf.items.retain(|t| !block_set.matches(t));
+            }
         }
     }
     Ok(shelves)

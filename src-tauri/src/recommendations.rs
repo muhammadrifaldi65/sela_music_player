@@ -151,6 +151,16 @@ pub async fn radio(seed: &str) -> Result<Vec<Track>, String> {
 
 /// Watch-next radio using the listener's chosen YouTube Music region.
 pub async fn radio_in(seed: &str, region: &str) -> Result<Vec<Track>, String> {
+    radio_with_auth(seed, region, None, None).await
+}
+
+/// Watch-next radio optionally authenticated with the user's YouTube Music session.
+pub async fn radio_with_auth(
+    seed: &str,
+    region: &str,
+    cookie: Option<&str>,
+    auth_header: Option<&str>,
+) -> Result<Vec<Track>, String> {
     if !valid_id(seed) {
         return Err("ID video tidak valid".into());
     }
@@ -158,9 +168,23 @@ pub async fn radio_in(seed: &str, region: &str) -> Result<Vec<Track>, String> {
         .timeout(Duration::from_secs(25))
         .build()
         .map_err(|error| error.to_string())?;
-    let mut response = client.post("https://music.youtube.com/youtubei/v1/next?prettyPrint=false")
-        .header("Origin", "https://music.youtube.com").header("User-Agent", "Mozilla/5.0")
-        .json(&json!({"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"1.20261013.01.00","hl":"en","gl":region}},
+    let mut req = client
+        .post("https://music.youtube.com/youtubei/v1/next?prettyPrint=false")
+        .header("Origin", "https://music.youtube.com")
+        .header("Referer", "https://music.youtube.com/")
+        .header(
+            "User-Agent",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+        );
+    if let (Some(c), Some(a)) = (cookie, auth_header) {
+        req = req
+            .header("Cookie", c)
+            .header("Authorization", a)
+            .header("X-Origin", "https://music.youtube.com")
+            .header("X-Goog-AuthUser", "0");
+    }
+    let mut response = req
+        .json(&json!({"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"1.20250310.01.00","hl":"en","gl":region}},
             "videoId":seed,"playlistId":format!("RDAMVM{seed}"),"isAudioOnly":true,"enablePersistentPlaylistPanel":true}))
         .send().await.map_err(|error| error.to_string())?.error_for_status().map_err(|error| error.to_string())?;
     let mut bytes = Vec::new();

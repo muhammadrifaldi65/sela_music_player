@@ -198,6 +198,8 @@ pub struct DiscoveryFeed {
     pub profile: DiscoveryProfile,
     pub core_label: String,
     pub explore_label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ytm_account: Option<String>,
 }
 
 pub fn initialize(db: &Connection) -> rusqlite::Result<()> {
@@ -1023,6 +1025,12 @@ pub fn submit_track_feedback(
         .map_err(|e| e.to_string())?;
     }
     let (region, reset_at) = read_region_and_reset(&db)?;
+    if let Some(cookie) = crate::ytm_auth::active_cookie(&db) {
+        let vid = track.id.clone();
+        tauri::async_runtime::spawn(async move {
+            crate::ytm_auth::push_feedback(&cookie, &vid, signal).await;
+        });
+    }
     let model = build_taste_model(&db, reset_at, now_secs(), 0)?;
     Ok(to_profile(&region, reset_at, model))
 }
@@ -1051,13 +1059,75 @@ pub async fn discovery_feed(
     store: tauri::State<'_, Store>,
 ) -> Result<DiscoveryFeed, String> {
     let rot = rotation.unwrap_or(0);
-    let (region, reset_at, model, selected_genres) = {
+    let (region, reset_at, model, selected_genres, ytm_creds) = {
         let db = store.0.lock().map_err(|e| e.to_string())?;
         let (region, reset_at) = read_region_and_reset(&db)?;
         let model = build_taste_model(&db, reset_at, now_secs(), rot)?;
         let genres = preferences::selected(&db);
-        (region, reset_at, model, genres)
+        let creds = crate::ytm_auth::active_cookie(&db)
+            .map(|c| (c, crate::ytm_auth::active_account_name(&db)));
+        (region, reset_at, model, genres, creds)
     };
+
+    // When signed into a YouTube Music account, power FYP directly from the user's real YT Music Home algorithm!
+    if let Some((ref cookie, ref account_name)) = ytm_creds {
+        if let Ok(ytm_home) = crate::ytm_auth::fetch_personalized_home(cookie, &region).await {
+            let mut merged: Vec<Track> = Vec::new();
+            let mut seen = HashSet::new();
+            let push_unique = |list: Vec<Track>, out: &mut Vec<Track>, seen: &mut HashSet<String>| {
+                for t in list {
+                    if seen.insert(t.id.clone()) {
+                        out.push(t);
+                    }
+                }
+            };
+            push_unique(ytm_home.quick_picks, &mut merged, &mut seen);
+            for (_, shelf_tracks) in ytm_home.shelves {
+                push_unique(shelf_tracks, &mut merged, &mut seen);
+            }
+            push_unique(ytm_home.listen_again, &mut merged, &mut seen);
+            if merged.len() < 18 {
+                if let Some(seed) = merged.first().map(|t| t.id.clone()) {
+                    let auth = crate::ytm_auth::sapisidhash_header(cookie);
+                    if let Ok(radio_tracks) = recommendations::radio_with_auth(
+                        &seed,
+                        &region,
+                        Some(cookie.as_str()),
+                        auth.as_deref(),
+                    )
+                    .await
+                    {
+                        push_unique(radio_tracks, &mut merged, &mut seen);
+                    }
+                }
+            }
+            let filtered = if let Ok(db) = store.0.lock() {
+                crate::blocked::filter_tracks(&db, merged)
+            } else {
+                merged
+            };
+            if !filtered.is_empty() {
+                let mut items = filtered;
+                if rot > 0 && items.len() > 6 {
+                    let shift = (rot * 4) % items.len();
+                    items.rotate_left(shift);
+                }
+                items.truncate(24);
+                let acc_label = account_name
+                    .clone()
+                    .unwrap_or_else(|| "YouTube Music".to_string());
+                let profile = to_profile(&region, reset_at, model);
+                return Ok(DiscoveryFeed {
+                    items,
+                    profile,
+                    core_label: "YouTube Music".into(),
+                    explore_label: acc_label.clone(),
+                    ytm_account: Some(acc_label),
+                });
+            }
+        }
+    }
+    let _ = ytm_creds;
 
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
@@ -1183,6 +1253,11 @@ pub async fn discovery_feed(
         rot,
         24,
     );
+    let items = if let Ok(db) = store.0.lock() {
+        crate::blocked::filter_tracks(&db, items)
+    } else {
+        items
+    };
 
     let core_label = model.dominant.label().to_string();
     let explore_label = model.explore_vibe.label().to_string();
@@ -1193,6 +1268,7 @@ pub async fn discovery_feed(
         profile,
         core_label,
         explore_label,
+        ytm_account: None,
     })
 }
 

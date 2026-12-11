@@ -27,6 +27,8 @@ pub struct AudioEffects {
     pub pitch_semitones: i8,
     #[serde(default)]
     pub studio_clarity: bool,
+    #[serde(default)]
+    pub reverb: f64,
 }
 
 impl Default for AudioEffects {
@@ -43,6 +45,7 @@ impl Default for AudioEffects {
             vocal_remover: false,
             pitch_semitones: 0,
             studio_clarity: false,
+            reverb: 0.0,
         }
     }
 }
@@ -79,6 +82,9 @@ pub fn validate(fx: &AudioEffects) -> Result<(), String> {
     }
     if !(-6..=6).contains(&fx.pitch_semitones) {
         return Err("Transpose nada harus antara -6 dan +6 semitone.".into());
+    }
+    if !fx.reverb.is_finite() || !(0.0..=1.0).contains(&fx.reverb) {
+        return Err("Intensitas reverb harus antara 0% dan 100%.".into());
     }
     Ok(())
 }
@@ -137,11 +143,16 @@ pub fn build_af_string(fx: &AudioEffects) -> String {
             }
         }
         if fx.studio_clarity {
-            // Hi-Res Studio Clarity: subtle stereo soundstage widening + crisp treble air & tight low-end definition.
-            filters.push("extrastereo=m=1.18".into());
+            // Hi-Res Studio Clarity: subtle stereo soundstage widening via pan + crisp treble air & tight low-end definition.
+            filters.push("pan=stereo|c0=1.12*c0-0.12*c1|c1=1.12*c1-0.12*c0".into());
             filters.push("equalizer=f=65:t=q:w=1.2:g=1.8".into());
             filters.push("equalizer=f=3200:t=q:w=1.4:g=1.4".into());
             filters.push("equalizer=f=11500:t=q:w=1.3:g=2.4".into());
+        }
+        if fx.reverb >= 0.05 {
+            let wet = (0.18 + fx.reverb * 0.42).clamp(0.18, 0.60);
+            let tail = (wet * 0.62).clamp(0.10, 0.42);
+            filters.push(format!("aecho=0.8:0.88:55|115:{wet:.2}|{tail:.2}"));
         }
         if fx.normalize {
             filters.push("dynaudnorm=f=150:g=15:p=0.9:m=5".into());
@@ -200,6 +211,7 @@ mod tests {
             vocal_remover: false,
             pitch_semitones: 0,
             studio_clarity: false,
+            reverb: 0.0,
         };
         assert_eq!(build_af_string(&custom), "");
         persist(&db, &custom).unwrap();
@@ -207,7 +219,10 @@ mod tests {
 
         let mut studio = AudioEffects::default();
         studio.studio_clarity = true;
-        assert!(build_af_string(&studio).contains("extrastereo=m=1.18"));
+        studio.reverb = 0.65;
+        let studio_af = build_af_string(&studio);
+        assert!(studio_af.contains("pan=stereo|c0=1.12*c0-0.12*c1"));
+        assert!(studio_af.contains("aecho=0.8:0.88:55|115:"));
 
         let mut karaoke = AudioEffects::default();
         karaoke.vocal_remover = true;
