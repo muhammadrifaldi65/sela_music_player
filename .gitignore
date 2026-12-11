@@ -77,4 +77,10 @@ skills/
 /tests/
 /src-tauri/android/src/test/
 
+# Release build artifact folders (upload via GitHub Releases instead)
+/releases/
+/release-v*/
+*-setup.exe
+*.msi
+
 # Keep package-lock.json, Cargo.lock, Android sources and Gradle wrapper tracked.
