@@ -160,12 +160,12 @@ async fn extract(app: &tauri::AppHandle, id: &str, mode: &str) -> Result<Source,
         .and_then(|s| s.0.lock().ok().map(|db| audio_fx::read(&db).audio_quality))
         .unwrap_or_else(|| "highest".into());
     let format_selector = if mode == "video" {
-        "bestvideo[height<=1080]+bestaudio/best[height<=1080]"
+        "bestvideo[height<=1080][protocol*=m3u8]+bestaudio[protocol*=m3u8]/bestvideo[height<=1080]+bestaudio/best[height<=1080]"
     } else {
         match audio_quality.as_str() {
-            "saver" => "bestaudio[abr<=96]/bestaudio",
-            "standard" => "bestaudio[abr<=160]/bestaudio",
-            _ => "bestaudio[acodec*=opus]/bestaudio",
+            "saver" => "worstaudio[protocol*=m3u8]/bestaudio[abr<=96]/bestaudio",
+            "standard" => "bestaudio[protocol*=m3u8]/bestaudio[abr<=160]/bestaudio",
+            _ => "bestaudio[protocol*=m3u8]/bestaudio[acodec*=opus]/bestaudio",
         }
     };
     let dir = app.path().resource_dir().map_err(|e| e.to_string())?;
@@ -525,9 +525,97 @@ pub fn is_currently_playing(app: &tauri::AppHandle) -> bool {
         .unwrap_or(false)
 }
 
+const VIZ_AF_FILTER: &str =
+    "@sela_viz:lavfi=[astats=metadata=1:reset=1:length=0.04:measure_perchannel=RMS_level+Peak_level+RMS_difference:measure_overall=RMS_level+Peak_level+RMS_difference]";
+
+#[derive(serde::Serialize)]
+pub struct AudioVizLevel {
+    pub energy: f32,
+    pub bass: f32,
+    pub treble: f32,
+    pub left: f32,
+    pub right: f32,
+    pub peak: f32,
+}
+
+fn db_to_norm(db: f64, floor: f64, ceil: f64) -> f32 {
+    if !db.is_finite() {
+        return 0.0;
+    }
+    (((db - floor) / (ceil - floor)).clamp(0.0, 1.0)) as f32
+}
+
+fn parse_meta_f64(map: &serde_json::Map<String, serde_json::Value>, key: &str) -> f64 {
+    map.get(key)
+        .and_then(|v| v.as_str())
+        .and_then(|s| s.parse::<f64>().ok())
+        .unwrap_or(f64::NEG_INFINITY)
+}
+
+#[tauri::command]
+pub fn audio_visualizer_level(app: tauri::AppHandle) -> AudioVizLevel {
+    let zero = AudioVizLevel {
+        energy: 0.0,
+        bass: 0.0,
+        treble: 0.0,
+        left: 0.0,
+        right: 0.0,
+        peak: 0.0,
+    };
+    let Ok(managed) = lock(&app) else {
+        return zero;
+    };
+    let Ok(engine) = managed.lock() else {
+        return zero;
+    };
+    if engine.state.paused || engine.state.track.is_none() {
+        return zero;
+    }
+    let Some(raw) = engine.player.string("af-metadata/sela_viz") else {
+        return zero;
+    };
+    let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return zero;
+    };
+    let rms_all = parse_meta_f64(&map, "lavfi.astats.Overall.RMS_level");
+    let peak_all = parse_meta_f64(&map, "lavfi.astats.Overall.Peak_level");
+    let diff_all = parse_meta_f64(&map, "lavfi.astats.Overall.RMS_difference");
+    let rms_l = parse_meta_f64(&map, "lavfi.astats.1.RMS_level");
+    let rms_r = parse_meta_f64(&map, "lavfi.astats.2.RMS_level");
+
+    let energy = db_to_norm(rms_all, -46.0, -5.0);
+    let peak = db_to_norm(peak_all, -38.0, -0.5);
+    let left = db_to_norm(rms_l, -46.0, -5.0);
+    let right = db_to_norm(rms_r, -46.0, -5.0);
+    // High-frequency activity correlates with sample-to-sample RMS difference;
+    // low-end punch correlates with strong RMS/peak relative to sample difference.
+    let treble = if diff_all.is_finite() {
+        ((diff_all * 5.2).clamp(0.0, 1.0)) as f32
+    } else {
+        energy * 0.65
+    };
+    let bass = ((energy * 0.65 + peak * 0.55) - treble * 0.22).clamp(0.0, 1.0);
+
+    AudioVizLevel {
+        energy,
+        bass,
+        treble,
+        left,
+        right,
+        peak,
+    }
+}
+
 fn apply_audio_fx_to_player(player: &player::Player, fx: &audio_fx::AudioEffects) -> Result<(), String> {
-    let af = audio_fx::build_af_string(fx);
-    player.command(&["set", "af", &af])?;
+    let base_af = audio_fx::build_af_string(fx);
+    let full_af = if base_af.is_empty() {
+        VIZ_AF_FILTER.to_string()
+    } else {
+        format!("{base_af},{VIZ_AF_FILTER}")
+    };
+    if player.command(&["set", "af", &full_af]).is_err() {
+        player.command(&["set", "af", &base_af])?;
+    }
     player.command(&["set", "speed", &format!("{:.2}", fx.speed)])?;
     Ok(())
 }
@@ -554,6 +642,140 @@ pub async fn set_audio_effects(
     let db = store.0.lock().map_err(|e| e.to_string())?;
     audio_fx::persist(&db, &effects)?;
     Ok(effects)
+}
+
+const ISLAND_COMPACT: (f64, f64) = (324.0, 44.0);
+const ISLAND_EXPANDED: (f64, f64) = (596.0, 176.0);
+const ISLAND_TOP_MARGIN: f64 = 0.0;
+static ISLAND_PINNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn island_top_center(
+    window: &tauri::WebviewWindow,
+    (w, h): (f64, f64),
+) -> Option<(tauri::PhysicalPosition<i32>, tauri::LogicalSize<f64>)> {
+    let monitor = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten())?;
+    let pos = monitor.position();
+    let size = monitor.size();
+    let scale = monitor.scale_factor();
+    let pw = (w * scale).round() as i32;
+    let x = pos.x + (size.width as i32 - pw) / 2;
+    let y = pos.y + (ISLAND_TOP_MARGIN * scale).round() as i32;
+    Some((
+        tauri::PhysicalPosition::new(x, y),
+        tauri::LogicalSize::new(w, h),
+    ))
+}
+
+fn ensure_island_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
+    if let Some(win) = app.get_webview_window("island") {
+        return Some(win);
+    }
+    let builder = tauri::WebviewWindowBuilder::new(
+        app,
+        "island",
+        tauri::WebviewUrl::App("index.html?view=island".into()),
+    )
+    .title("Sela Island")
+    .inner_size(ISLAND_COMPACT.0, ISLAND_COMPACT.1)
+    .decorations(false)
+    .transparent(true)
+    .shadow(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .resizable(false)
+    .visible(false)
+    .focused(false);
+
+    let win = builder.build().ok()?;
+    let _ = win.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
+    if let Some((pos, size)) = island_top_center(&win, ISLAND_COMPACT) {
+        let _ = win.set_size(size);
+        let _ = win.set_position(pos);
+    }
+    Some(win)
+}
+
+fn show_island(app: &tauri::AppHandle) {
+    // Do not overlap with Mini Player mode
+    if let Some(mini) = app.try_state::<Mutex<MiniWindowState>>() {
+        if mini.lock().map(|m| m.active).unwrap_or(false) {
+            return;
+        }
+    }
+    if let Some(win) = ensure_island_window(app) {
+        let target = if ISLAND_PINNED.load(std::sync::atomic::Ordering::Relaxed) {
+            ISLAND_EXPANDED
+        } else {
+            ISLAND_COMPACT
+        };
+        if let Some((pos, size)) = island_top_center(&win, target) {
+            let _ = win.set_size(size);
+            let _ = win.set_position(pos);
+        }
+        let _ = win.set_always_on_top(true);
+        let _ = win.show();
+    }
+}
+
+fn hide_island(app: &tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("island") {
+        let _ = win.hide();
+    }
+}
+
+#[tauri::command]
+pub fn set_island_pinned(pinned: bool, app: tauri::AppHandle) -> Result<(), String> {
+    ISLAND_PINNED.store(pinned, std::sync::atomic::Ordering::Relaxed);
+    if let Some(win) = app.get_webview_window("island") {
+        let target = if pinned {
+            ISLAND_EXPANDED
+        } else {
+            ISLAND_COMPACT
+        };
+        if let Some((pos, size)) = island_top_center(&win, target) {
+            let _ = win.set_size(size);
+            let _ = win.set_position(pos);
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_island_expanded(expanded: bool, app: tauri::AppHandle) -> Result<(), String> {
+    let Some(win) = app.get_webview_window("island") else {
+        return Ok(());
+    };
+    let target = if expanded {
+        ISLAND_EXPANDED
+    } else {
+        ISLAND_COMPACT
+    };
+    if let Some((pos, size)) = island_top_center(&win, target) {
+        let _ = win.set_size(size);
+        let _ = win.set_position(pos);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn restore_from_island(app: tauri::AppHandle) -> Result<(), String> {
+    hide_island(&app);
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.show();
+        let _ = main.unminimize();
+        let _ = main.set_focus();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn dismiss_island(app: tauri::AppHandle) -> Result<(), String> {
+    hide_island(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -1779,8 +2001,10 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .menu(&menu)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show" => {
+                hide_island(app);
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.show();
+                    let _ = window.unminimize();
                     let _ = window.set_focus();
                 }
             }
@@ -1808,9 +2032,26 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         let _ = window.set_background_color(Some(tauri::window::Color(18, 19, 22, 255)));
         let _ = window.maximize();
         crate::win_native::init(app.handle());
+        let _ = ensure_island_window(app.handle());
         let handle = app.handle().clone();
-        window.on_window_event(move |event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+        window.on_window_event(move |event| match event {
+            tauri::WindowEvent::Resized(_) => {
+                if let Some(window) = handle.get_webview_window("main") {
+                    let minimized = window.is_minimized().unwrap_or(false);
+                    let visible = window.is_visible().unwrap_or(false);
+                    let app_clone = handle.clone();
+                    if minimized {
+                        tauri::async_runtime::spawn(async move {
+                            show_island(&app_clone);
+                        });
+                    } else if visible {
+                        tauri::async_runtime::spawn(async move {
+                            hide_island(&app_clone);
+                        });
+                    }
+                }
+            }
+            tauri::WindowEvent::CloseRequested { api, .. } => {
                 if handle
                     .state::<crate::settings::SettingsState>()
                     .0
@@ -1821,10 +2062,17 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                     if let Some(window) = handle.get_webview_window("main") {
                         if window.hide().is_ok() {
                             api.prevent_close();
+                            let app_clone = handle.clone();
+                            tauri::async_runtime::spawn(async move {
+                                show_island(&app_clone);
+                            });
                         }
                     }
+                } else {
+                    hide_island(&handle);
                 }
             }
+            _ => {}
         });
     }
     tauri::async_runtime::spawn(worker(app.handle().clone()));

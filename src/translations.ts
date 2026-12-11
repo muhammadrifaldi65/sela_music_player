@@ -871,6 +871,21 @@ export const english: Record<string, string> = {
     "Refreshing YouTube Music feed…",
   "Pemutar": "Player",
   "Yang baru di v0.4.0": "What's new in v0.4.0",
+  "Sinkronisasi lirik": "Lyric sync offset",
+  "Mode Fokus Tengah": "Centered focus mode",
+  "Mode Split Artwork": "Split artwork mode",
+  "Ubah format waktu": "Toggle remaining time",
+  "Kembali ke lirik aktif": "Back to active lyric",
+  "Hapus dari disukai": "Remove from liked",
+  "Disukai": "Liked",
+  "Suka": "Like",
+  "Bisukan": "Mute",
+  "Preset visual": "Visual preset",
+  "Ukuran Dynamic Island": "Dynamic Island size",
+  "Pilih tampilan default notch di atas layar saat Sela di-minimize.":
+    "Choose the default top-edge notch size when Sela is minimized.",
+  "Kecil (Hover)": "Compact (Hover)",
+  "Selalu Besar": "Always Expanded",
 };
 export const errorMessages: Record<string, [string, string]> = {
   SETTINGS_LANGUAGE: ["Bahasa tidak valid.", "Invalid language."],

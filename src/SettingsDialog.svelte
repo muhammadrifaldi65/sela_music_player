@@ -94,6 +94,9 @@
       | "highest"
       | null) ?? "highest",
   );
+  let notchSize = $state<"compact" | "expanded">(
+    localStorage.getItem("sela.notchPinned") === "1" ? "expanded" : "compact",
+  );
 
   let actionPending = false;
   const visibleCategories = $derived(desktop ? categories : androidCategories);
@@ -428,6 +431,36 @@
                   onchange={(e) =>
                     void change({ closeToTray: e.currentTarget.checked })}
                 />
+              </label>
+              <label class="settings-row">
+                <span>
+                  <strong>{t("Ukuran Dynamic Island")}</strong>
+                  <small>
+                    {t(
+                      "Pilih tampilan default notch di atas layar saat Sela di-minimize.",
+                    )}
+                  </small>
+                </span>
+                <select
+                  value={notchSize}
+                  onchange={(e) => {
+                    const next =
+                      e.currentTarget.value === "expanded"
+                        ? "expanded"
+                        : "compact";
+                    notchSize = next;
+                    const pinned = next === "expanded";
+                    try {
+                      localStorage.setItem("sela.notchPinned", pinned ? "1" : "0");
+                    } catch {
+                      // ignore
+                    }
+                    void invoke("set_island_pinned", { pinned }).catch(() => {});
+                  }}
+                >
+                  <option value="compact">{t("Kecil (Hover)")}</option>
+                  <option value="expanded">{t("Selalu Besar")}</option>
+                </select>
               </label>
               <label class="settings-row">
                 <span><strong>{t("Notifikasi lagu")}</strong></span>

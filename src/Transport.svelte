@@ -704,6 +704,28 @@
     </button>
 
     <button
+      class="icon-button fs-lyrics-quick-btn"
+      aria-label={t("Layar Penuh Lirik")}
+      title={t("Layar Penuh Lirik")}
+      disabled={!current}
+      onclick={() => window.dispatchEvent(new Event("open-fullscreen-lyrics"))}
+    >
+      <svg
+        width="17"
+        height="17"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.85"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+      </svg>
+    </button>
+
+    <button
       class="icon-button queue-btn"
       aria-label={t("Lihat antrean")}
       title={t("Lihat antrean")}

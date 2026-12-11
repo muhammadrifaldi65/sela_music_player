@@ -58,6 +58,7 @@ keystore.properties
 *.log
 .vscode/
 .idea/
+.pawnpro/
 .DS_Store
 Thumbs.db
 Desktop.ini
