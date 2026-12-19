@@ -25,7 +25,7 @@ const LISTENER_TTL_MS = 22_000;
 const ROOM_IDLE_CLEANUP_MS = 6 * 60 * 60 * 1000;
 const MAX_MESSAGES = 30;
 const PUBLIC_ORIGIN = "https://sela-party.rifaldi0823666.workers.dev";
-const SITE_ORIGIN = "https://selamusic.rifaldi.my.id";
+const SITE_ORIGIN = "https://selamusic.my.id";
 
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",

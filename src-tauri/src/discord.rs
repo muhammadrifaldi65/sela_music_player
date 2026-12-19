@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 
 const APP_ID: &str = "1559834159294324766";
-const DOWNLOAD_URL: &str = "https://selamusic.rifaldi.my.id/";
+const DOWNLOAD_URL: &str = "https://selamusic.my.id/";
 const BADGE_URL: &str =
     "https://raw.githubusercontent.com/muhammadrifaldi65/sela_music_player/main/src-tauri/icons/128x128.png";
 const MAX_FIELD: usize = 128;

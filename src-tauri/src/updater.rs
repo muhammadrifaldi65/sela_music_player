@@ -212,7 +212,7 @@ pub fn is_trusted_update_url(url: &str) -> bool {
         "objects.githubusercontent.com"
             | "release-assets.githubusercontent.com"
             | "github-releases.githubusercontent.com"
-            | "selamusic.rifaldi.my.id"
+            | "selamusic.my.id"
     )
 }
 
@@ -371,7 +371,7 @@ pub(crate) async fn check_app_update_core(
 
     // Fallback: Sela website manifest (optional mirror)
     if let Ok(resp) = client
-        .get("https://selamusic.rifaldi.my.id/version.json")
+        .get("https://selamusic.my.id/version.json")
         .send()
         .await
     {
@@ -945,7 +945,7 @@ mod tests {
         assert!(is_trusted_url(
             "https://objects.githubusercontent.com/github-production-release-asset/123"
         ));
-        assert!(is_trusted_url("https://selamusic.rifaldi.my.id/version.json"));
+        assert!(is_trusted_url("https://selamusic.my.id/version.json"));
         assert!(!is_trusted_url("http://github.com/muhammadrifaldi65/sela_music_player/releases"));
         assert!(!is_trusted_url("https://github.com/otheruser/evil/releases/download/v1/a.exe"));
         assert!(is_trusted_update_url(

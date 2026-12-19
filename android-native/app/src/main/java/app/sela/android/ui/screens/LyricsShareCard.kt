@@ -147,7 +147,7 @@ suspend fun renderLyricsCard(context: Context, track: Track, lines: List<String>
         canvas.drawRoundRect(RectF(pad, 1164f, pad + 44f, 1208f), 10f, 10f, Paint().apply { color = theme.accent })
         canvas.drawText("S", pad + 14f, 1196f, textPaint(0xFF083256.toInt(), 26f, true))
         canvas.drawText("Sela", pad + 60f, 1195f, textPaint(0xFFF3F4F8.toInt(), 28f, true))
-        canvas.drawText("selamusic.rifaldi.my.id", 635f, 1196f, textPaint(0xFFC3C6CF.toInt(), 22f))
+        canvas.drawText("selamusic.my.id", 635f, 1196f, textPaint(0xFFC3C6CF.toInt(), 22f))
         bitmap
     }
 

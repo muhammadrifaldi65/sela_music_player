@@ -245,7 +245,7 @@ fn build_invite_text(room_code: &str, address: &str, track_title: Option<&str>) 
 
 fn normalize_guest_target(raw_address: &str, raw_code: &str) -> Result<(String, String, String), String> {
     let trimmed = raw_address.trim();
-    // 1. Public web join link: https://selamusic.rifaldi.my.id/join/SELA-XXXX
+    // 1. Public web join link: https://selamusic.my.id/join/SELA-XXXX
     if let Some(pos) = trimmed.find("/join/") {
         let code_part = &trimmed[pos + 6..];
         let code = code_part

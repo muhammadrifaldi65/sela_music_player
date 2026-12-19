@@ -274,7 +274,7 @@
 
     ctx.fillStyle = theme.sub;
     ctx.font = '500 22px "Commissioner", sans-serif';
-    ctx.fillText("selamusic.rifaldi.my.id", W - pad - 245, H - 156);
+    ctx.fillText("selamusic.my.id", W - pad - 205, H - 156);
   });
 
   function toggleLine(index: number) {

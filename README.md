@@ -16,8 +16,8 @@ Streaming YouTube Music, login akun YouTube Music opsional dengan algoritma & si
 </p>
 
 <p>
-  <a href="https://selamusic.rifaldi.my.id/">
-    <img src="https://img.shields.io/badge/Download_Sela-selamusic.rifaldi.my.id-2563eb?style=for-the-badge&logo=icloud&logoColor=white" alt="Download Sela" />
+  <a href="https://selamusic.my.id/">
+    <img src="https://img.shields.io/badge/Download_Sela-selamusic.my.id-2563eb?style=for-the-badge&logo=icloud&logoColor=white" alt="Download Sela" />
   </a>
   &nbsp;
   <a href="https://github.com/muhammadrifaldi65/sela_music_player/releases">
