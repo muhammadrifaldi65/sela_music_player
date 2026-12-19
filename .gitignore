@@ -22,13 +22,18 @@ keystore.properties
 *.keystore
 *.apk
 *.aab
+/android-native/**/build/
 
 # Downloaded native runtime; install separately (see README)
 /native-runtime/
 /yt-dlp.exe
 /mpv-runtime.zip
 
-# Local probes and captured responses
+# Local probes, references, and captured responses
+/.tmp/
+/.ref/
+/BitChord.zip
+.wrangler/
 /feed-response.json
 /feed-probe.ps1
 /dialog-smoke.ps1

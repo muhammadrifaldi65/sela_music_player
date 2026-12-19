@@ -1,5 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { setLanguage } from "./i18n.svelte";
+import type {
+  CardStyleId,
+  CoverStyleId,
+  FontPresetId,
+  LayoutStyleId,
+  ScrubberStyleId,
+  ThemePresetId,
+} from "./appearanceTemplates";
 
 export type AppSettings = {
   language: "system" | "id" | "en";
@@ -11,6 +19,19 @@ export type AppSettings = {
   initialVolume: number;
   preventSleep?: boolean;
   autoPauseOtherApps?: boolean;
+  dynamicIsland?: boolean;
+  wifiQuality?: string;
+  mobileQuality?: string;
+  crossfadeSec?: number;
+  playbackSpeed?: number;
+  skipSilence?: boolean;
+  normalizeLoudness?: boolean;
+  animatedCanvas?: boolean;
+  showExternalHome?: boolean;
+  eqEnabled?: boolean;
+  eqPreset?: string;
+  eqBands?: number[];
+  bassBoost?: number;
   appearance: {
     accent: string;
     background: string;
@@ -21,6 +42,15 @@ export type AppSettings = {
     textSize: number;
     animations: boolean;
     ambientGlow?: boolean;
+    adaptiveAccent?: boolean;
+    liteGlass?: boolean;
+    themePreset?: ThemePresetId;
+    layoutStyle?: LayoutStyleId;
+    cardStyle?: CardStyleId;
+    scrubberStyle?: ScrubberStyleId;
+    fontPreset?: FontPresetId;
+    coverStyle?: CoverStyleId;
+    studioGrain?: boolean;
   };
   hotkeys: {
     enabled: boolean;
@@ -88,6 +118,19 @@ export function applySettings(settings: AppSettings) {
   }
   root.dataset.animations = String(a.animations);
   root.dataset.ambientGlow = String(Boolean(a.ambientGlow));
+  root.dataset.adaptiveAccent = String(Boolean(a.adaptiveAccent));
+  root.dataset.liteGlass = String(Boolean(a.liteGlass));
+  root.dataset.dynamicIsland = String(settings.dynamicIsland !== false);
+  root.dataset.themePreset = a.themePreset ?? "obsidian";
+  root.dataset.layoutStyle = a.layoutStyle ?? "classic";
+  root.dataset.cardStyle = a.cardStyle ?? "soft";
+  root.dataset.scrubberStyle = a.scrubberStyle ?? "minimal";
+  root.dataset.fontPreset = a.fontPreset ?? "modern";
+  root.dataset.coverStyle = a.coverStyle ?? "rounded";
+  root.dataset.studioGrain = String(Boolean(a.studioGrain));
+  if (a.liteGlass) {
+    root.style.setProperty("--glass-blur", "0px");
+  }
   window.dispatchEvent(new Event("settings-changed"));
 }
 

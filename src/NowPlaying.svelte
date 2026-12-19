@@ -7,9 +7,15 @@
     platform,
     changePlayback,
     playTrack,
+    switchActiveStream,
+    type StreamOption,
   } from "./playback.svelte";
+  import { trackArtworkUrl } from "./artwork";
+  import { settingsStore } from "./settings.svelte";
+  import Hls from "hls.js";
   import Lyrics from "./Lyrics.svelte";
   import Queue from "./Queue.svelte";
+  import Comments from "./Comments.svelte";
   import Icon from "./Icon.svelte";
   import SelaIcon from "./SelaIcon.svelte";
   import {
@@ -37,16 +43,73 @@
       .padStart(2, "0")}`;
   }
 
-  let tab = $state<"queue" | "lyrics">("lyrics");
-  let mobileTab = $state<"player" | "lyrics" | "queue">("player");
+  let tab = $state<"queue" | "lyrics" | "comments">("lyrics");
+  let mobileTab = $state<"player" | "lyrics" | "comments" | "queue">("player");
   let phase = $state<"closed" | "entering" | "open" | "closing">("closed");
   let desktop = $state(document.documentElement.dataset.platform !== "android");
   let switching = $state(false);
   let error = $state("");
+  let showQualityPop = $state(false);
+  let streamOptions = $state<StreamOption[]>([]);
+  let loadingOptions = $state(false);
+  let optionsTrackId = $state<string | null>(null);
+  let switchingSourceId = $state<string | null>(null);
+
+  async function loadStreamOptions(force = false) {
+    if (!track || isLocalTrack) {
+      streamOptions = [];
+      return;
+    }
+    if (!force && optionsTrackId === track.id && streamOptions.length > 0) {
+      return;
+    }
+    const targetId = track.id;
+    loadingOptions = true;
+    try {
+      const list = await invoke<StreamOption[]>("list_track_stream_options", {
+        title: track.title,
+        artist: track.channel ?? "",
+        durationSec: playback.state?.duration
+          ? Math.round(playback.state.duration)
+          : null,
+        videoId: targetId,
+      });
+      if (track?.id === targetId) {
+        streamOptions = list;
+        optionsTrackId = targetId;
+      }
+    } catch {
+      if (track?.id === targetId) streamOptions = [];
+    } finally {
+      loadingOptions = false;
+    }
+  }
+
+  async function handleSelectStream(opt: StreamOption) {
+    if (!opt.available || switchingSourceId) return;
+    switchingSourceId = opt.id;
+    try {
+      await switchActiveStream(opt);
+      showToast(
+        t("Beralih ke {source} · {quality}", {
+          source: opt.sourceName,
+          quality: opt.qualityLabel,
+        }),
+      );
+      showQualityPop = false;
+    } catch (e) {
+      showToast(errorText(e));
+    } finally {
+      switchingSourceId = null;
+    }
+  }
 
   let backBtn = $state<HTMLButtonElement | null>(null);
   let surfaceEl = $state<HTMLDivElement | null>(null);
   let panelEl = $state<HTMLElement | null>(null);
+  let canvasVideoEl = $state<HTMLVideoElement | null>(null);
+  let canvasUrl = $state<string | null>(null);
+  let canvasReady = $state(false);
   let surfaceWrites = Promise.resolve();
 
   const open = $derived(phase !== "closed");
@@ -61,9 +124,104 @@
   );
   const artwork = $derived(
     track && !isLocalTrack
-      ? `https://i.ytimg.com/vi/${track.id}/hqdefault.jpg`
+      ? trackArtworkUrl(track, "hqdefault") ||
+          playback.state?.audioInfo?.artworkUrl ||
+          ""
       : "",
   );
+  const canvasEnabled = $derived(
+    settingsStore.value?.animatedCanvas !== false &&
+      open &&
+      desktop &&
+      playback.mode !== "video" &&
+      !isLocalTrack,
+  );
+
+  // Fetch Apple Music Animated Album Canvas when track changes
+  $effect(() => {
+    const tr = track;
+    const activeCanvas = canvasEnabled;
+    if (!tr || !activeCanvas) {
+      canvasUrl = null;
+      canvasReady = false;
+      return;
+    }
+    let alive = true;
+    canvasUrl = null;
+    canvasReady = false;
+    void invoke<{ videoUrl?: string; tallVideoUrl?: string } | null>(
+      "get_animated_canvas",
+      {
+        title: tr.title,
+        artist: tr.channel ?? "",
+        storefront: "us",
+      },
+    )
+      .then((res) => {
+        if (!alive) return;
+        const url = res?.videoUrl || res?.tallVideoUrl || null;
+        canvasUrl = url;
+      })
+      .catch(() => {
+        if (alive) canvasUrl = null;
+      });
+    return () => {
+      alive = false;
+    };
+  });
+
+  // Attach hls.js cleanly to <video> and auto-pause when playback pauses
+  $effect(() => {
+    const video = canvasVideoEl;
+    const url = canvasUrl;
+    if (!video || !url || !canvasEnabled) {
+      canvasReady = false;
+      return;
+    }
+    let hls: Hls | null = null;
+    canvasReady = false;
+    if (url.includes(".m3u8") && Hls.isSupported()) {
+      hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: false,
+        maxBufferLength: 10,
+      });
+      hls.loadSource(url);
+      hls.attachMedia(video);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        if (!playback.state?.paused) {
+          void video.play().catch(() => {});
+        }
+      });
+      hls.on(Hls.Events.ERROR, (_ev, data) => {
+        if (data.fatal) {
+          canvasUrl = null;
+          canvasReady = false;
+        }
+      });
+    } else {
+      video.src = url;
+      if (!playback.state?.paused) {
+        void video.play().catch(() => {});
+      }
+    }
+    return () => {
+      hls?.destroy();
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+    };
+  });
+
+  $effect(() => {
+    const video = canvasVideoEl;
+    if (!video || !canvasUrl) return;
+    if (playback.state?.paused || !open) {
+      video.pause();
+    } else {
+      void video.play().catch(() => {});
+    }
+  });
 
   onMount(() => {
     ensureFeedbackLoaded();
@@ -302,6 +460,33 @@
       </button>
       <span>{t("Sedang diputar")}</span>
       <div class="expanded-header-right">
+        {#if !desktop}
+          <button
+            type="button"
+            class="np-drive-btn"
+            title={t("Layar Penuh Lirik")}
+            onclick={() => {
+              phase = "closed";
+              setTimeout(() => window.dispatchEvent(new Event("open-fullscreen-lyrics")), 40);
+            }}
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3l1.6 3.8L17.5 8.5l-3.9 1.6L12 14l-1.6-3.9-3.9-1.6 3.9-1.7L12 3Z" />
+              <path d="M5 17h14M7 21h10" />
+            </svg>
+            <span>{t("Stage")}</span>
+          </button>
+        {/if}
         <button
           type="button"
           class="np-drive-btn"
@@ -442,23 +627,39 @@
         {/if}
 
         <div
-          bind:this={surfaceEl}
-          class={`media-surface ${playback.mode === "video" ? "video-mode" : ""}`}
-          aria-label={playback.mode === "video" ? t("Video lagu") : t("Artwork lagu")}
+          class={`media-surface-stage ${playback.mode === "video" ? "is-video" : ""} ${!playback.state?.paused && playback.state?.position != null ? "is-playing" : ""}`}
         >
-          {#if artwork}
-            <img
-              src={artwork}
-              alt={t("Artwork {title}", { title: track.title })}
-            />
-          {:else}
-            <div
-              class="empty-art"
-              style="width: 100%; height: 100%; display: grid; place-items: center;"
-            >
-              <SelaIcon size={96} />
-            </div>
-          {/if}
+          <span class="vinyl-disc-peek" aria-hidden="true"></span>
+          <div
+            bind:this={surfaceEl}
+            class={`media-surface ${playback.mode === "video" ? "video-mode" : ""} ${!playback.state?.paused && playback.state?.position != null ? "is-playing" : ""}`}
+            aria-label={playback.mode === "video" ? t("Video lagu") : t("Artwork lagu")}
+          >
+            {#if artwork}
+              <img
+                src={artwork}
+                alt={t("Artwork {title}", { title: track.title })}
+              />
+            {:else}
+              <div
+                class="empty-art"
+                style="width: 100%; height: 100%; display: grid; place-items: center;"
+              >
+                <SelaIcon size={96} />
+              </div>
+            {/if}
+            {#if canvasEnabled && canvasUrl}
+              <video
+                bind:this={canvasVideoEl}
+                class={`np-canvas-video ${canvasReady ? "is-ready" : ""}`}
+                autoplay
+                loop
+                muted
+                playsinline
+                oncanplay={() => (canvasReady = true)}
+              ></video>
+            {/if}
+          </div>
         </div>
 
         {#if switching || playback.loading}
@@ -486,21 +687,139 @@
 
             <div class="np-badges-row">
               {#if playback.state?.audioInfo}
-                <span
-                  class={playback.state.audioInfo.lossless
-                    ? "audio-quality-pill is-lossless"
-                    : "audio-quality-pill"}
-                >
-                  {playback.state.audioInfo.lossless ? "LOSSLESS · " : ""}
-                  {playback.state.audioInfo.codec}
-                  {playback.state.audioInfo.sampleRate
-                    ? ` · ${(playback.state.audioInfo.sampleRate / 1000).toFixed(1)} kHz`
-                    : ""}
-                  {!playback.state.audioInfo.lossless &&
-                  playback.state.audioInfo.bitrateKbps
-                    ? ` · ${playback.state.audioInfo.bitrateKbps} kbps`
-                    : ""}
-                </span>
+                {@const ai = playback.state.audioInfo}
+                {@const isHiFi = !ai.lossless && (ai.sourceKind === "jiosaavn" || ai.sourceKind === "audius" || (ai.bitrateKbps ?? 0) >= 256)}
+                {@const activeKind = ai.sourceKind ?? (isLocalTrack ? "local" : "youtube")}
+                <div class="np-quality-anchor">
+                  <button
+                    type="button"
+                    class={`np-quality-icon-btn ${ai.lossless ? "is-lossless" : isHiFi ? "is-hifi" : ""}`}
+                    aria-label={t("Info kualitas & sumber audio")}
+                    aria-expanded={showQualityPop}
+                    title={ai.lossless
+                      ? `${t("Audio Lossless Asli")} · ${ai.sourceName ?? ai.codec}`
+                      : isHiFi
+                        ? `${t("Audio Hi-Fi")} · ${ai.sourceName ?? "JioSaavn"} (${ai.bitrateKbps ?? 320} kbps)`
+                        : `${ai.sourceName ?? "YouTube Music"} · ${ai.codec}`}
+                    onclick={() => {
+                      showQualityPop = !showQualityPop;
+                      if (showQualityPop) void loadStreamOptions(false);
+                    }}
+                  >
+                    {#if ai.lossless}
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true">
+                        <path d="M2 12h2M6 8v8M10 5v14M14 8v8M18 10v4M22 12h-2" />
+                      </svg>
+                    {:else if isHiFi}
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 18v-6a9 9 0 0 1 18 0v6" />
+                        <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" />
+                      </svg>
+                    {:else}
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" />
+                      </svg>
+                    {/if}
+                  </button>
+
+                  {#if showQualityPop}
+                    <div class="np-quality-popover" role="dialog" aria-label={t("Pilih sumber audio")}>
+                      <div class="audio-info-pop-head">
+                        <strong class={ai.lossless ? "is-lossless" : isHiFi ? "is-hifi" : ""}>
+                          {ai.lossless
+                            ? t("Audio Lossless Asli")
+                            : isHiFi
+                              ? t("Audio Hi-Fi 320 kbps")
+                              : t("Audio Standar (Non-Lossless)")}
+                        </strong>
+                        <button
+                          type="button"
+                          class="audio-info-pop-close"
+                          aria-label={t("Tutup")}
+                          onclick={() => (showQualityPop = false)}
+                        >
+                          ×
+                        </button>
+                      </div>
+                      <div class="audio-info-pop-meta">
+                        <span>{t("Aktif")}: {ai.sourceName ?? (isLocalTrack ? t("File Lokal") : "YouTube Music")}</span>
+                        <span>
+                          {ai.codec}
+                          {ai.bitDepth ? ` · ${ai.bitDepth}-bit` : ""}
+                          {ai.sampleRate ? ` · ${(ai.sampleRate / 1000).toFixed(1)} kHz` : ""}
+                          {!ai.lossless && ai.bitrateKbps ? ` · ${ai.bitrateKbps} kbps` : ""}
+                        </span>
+                      </div>
+
+                      {#if !isLocalTrack && desktop}
+                        <div class="stream-switcher-block">
+                          <div class="stream-switcher-title">
+                            <span>{t("Pilih sumber stream lagu ini")}</span>
+                            <button
+                              type="button"
+                              class="stream-refresh-link"
+                              disabled={loadingOptions}
+                              onclick={() => void loadStreamOptions(true)}
+                            >
+                              {loadingOptions ? t("Memindai…") : t("Pindai ulang")}
+                            </button>
+                          </div>
+
+                          {#if loadingOptions && streamOptions.length === 0}
+                            <p class="stream-switcher-loading">{t("Mencari versi Lossless / Hi-Fi…")}</p>
+                          {:else}
+                            <div class="stream-option-list">
+                              {#each streamOptions as opt (opt.id)}
+                                {@const isActive =
+                                  (opt.sourceKind === "addon" && ai.sourceId === opt.sourceId) ||
+                                  (opt.sourceKind !== "addon" && activeKind === opt.sourceKind)}
+                                <button
+                                  type="button"
+                                  class={`stream-option-row ${isActive ? "is-selected" : ""} ${opt.isLossless ? "is-lossless" : opt.sourceKind === "jiosaavn" && opt.available ? "is-hifi" : ""}`}
+                                  disabled={!opt.available || Boolean(switchingSourceId)}
+                                  onclick={() => void handleSelectStream(opt)}
+                                >
+                                  <div class="stream-option-main">
+                                    <strong>{opt.sourceName}</strong>
+                                    <span>{opt.qualityLabel}</span>
+                                  </div>
+                                  <div class="stream-option-badge">
+                                    {#if switchingSourceId === opt.id}
+                                      <span>…</span>
+                                    {:else if isActive}
+                                      <span class="stream-pill active">{t("Aktif")}</span>
+                                    {:else if opt.isLossless}
+                                      <span class="stream-pill lossless">FLAC</span>
+                                    {:else if opt.sourceKind === "jiosaavn" && opt.available}
+                                      <span class="stream-pill hifi">320k</span>
+                                    {:else if !opt.available}
+                                      <span class="stream-pill unavailable">{t("N/A")}</span>
+                                    {:else}
+                                      <span class="stream-pill">{t("Pilih")}</span>
+                                    {/if}
+                                  </div>
+                                </button>
+                              {/each}
+                            </div>
+                          {/if}
+                        </div>
+
+                        {#if !streamOptions.some((o) => o.isLossless) && !ai.lossless}
+                          <button
+                            type="button"
+                            class="audio-info-manage-btn"
+                            onclick={() => {
+                              showQualityPop = false;
+                              window.dispatchEvent(new Event("open-settings-dialog"));
+                            }}
+                          >
+                            {t("+ Tambah Server Lossless FLAC di Pengaturan")}
+                          </button>
+                        {/if}
+                      {/if}
+                    </div>
+                  {/if}
+                </div>
               {/if}
 
               <span class="ab-loop-mini" role="group" aria-label="A-B Loop">
@@ -808,10 +1127,23 @@
               </svg>
               {t("Lirik")}
             </button>
+            <button
+              aria-pressed={tab === "comments"}
+              onclick={() => (tab = "comments")}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
+                />
+              </svg>
+              {t("Komentar")}
+            </button>
           </div>
         {/if}
         {#if desktop ? tab === "queue" : mobileTab === "queue"}
           <Queue />
+        {:else if desktop ? tab === "comments" : mobileTab === "comments"}
+          <Comments />
         {:else}
           <Lyrics />
         {/if}
@@ -845,6 +1177,18 @@
             />
           </svg>
           <span>{t("Lirik")}</span>
+        </button>
+        <button
+          type="button"
+          aria-pressed={mobileTab === "comments"}
+          onclick={() => (mobileTab = "comments")}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
+            />
+          </svg>
+          <span>{t("Komentar")}</span>
         </button>
         <button
           type="button"

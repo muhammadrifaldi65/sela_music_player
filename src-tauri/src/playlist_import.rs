@@ -428,7 +428,7 @@ async fn fetch_spotify_playlist(
     for (index, (title, artist)) in raw_tracks.into_iter().take(150).enumerate() {
         let client = client.clone();
         let semaphore = semaphore.clone();
-        handles.push(tauri::async_runtime::spawn(async move {
+        handles.push(tokio::spawn(async move {
             let _permit = semaphore.acquire_owned().await.ok()?;
             let matched = match_spotify_track(&client, &title, &artist).await;
             Some((index, matched))
@@ -487,6 +487,14 @@ pub async fn import_external_playlist(
     url: String,
     name: Option<String>,
     store: tauri::State<'_, Store>,
+) -> Result<ImportResult, String> {
+    import_external_playlist_core(url, name, &store).await
+}
+
+pub(crate) async fn import_external_playlist_core(
+    url: String,
+    name: Option<String>,
+    store: &Store,
 ) -> Result<ImportResult, String> {
     let source = parse_external_url(&url)?;
     let client = http_client()?;

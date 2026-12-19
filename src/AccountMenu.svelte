@@ -298,64 +298,76 @@
       >
         {#if status.connected}
           <div class="account-popover-header">
-            {#if status.avatar && !avatarBroken}
-              <img
-                src={status.avatar}
-                alt=""
-                referrerpolicy="no-referrer"
-                class="account-popover-avatar"
-                onerror={() => (avatarBroken = true)}
-              />
-            {:else}
-              <div class="account-popover-avatar is-fallback">{initial}</div>
-            {/if}
+            <div class="account-popover-avatar-ring">
+              {#if status.avatar && !avatarBroken}
+                <img
+                  src={status.avatar}
+                  alt=""
+                  referrerpolicy="no-referrer"
+                  class="account-popover-avatar"
+                  onerror={() => (avatarBroken = true)}
+                />
+              {:else}
+                <div class="account-popover-avatar is-fallback">{initial}</div>
+              {/if}
+              <span class="account-popover-online-dot" aria-hidden="true"></span>
+            </div>
             <div class="account-popover-identity">
               <strong>{status.name ?? t("Akun YouTube Music")}</strong>
               {#if status.handle}
                 <span>{status.handle}</span>
               {/if}
+              <span class="account-sync-pill" class:is-syncing={autoSyncing}>
+                <i aria-hidden="true"></i>
+                {autoSyncing
+                  ? t("Sedang menyinkronkan Lagu Disukai & Playlist di latar belakang…")
+                  : status.syncedAt
+                    ? t("Tersinkron otomatis · {time}", {
+                        time: new Date(status.syncedAt * 1000).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        }),
+                      })
+                    : t("Lagu Disukai & Playlist tersinkron otomatis.")}
+              </span>
             </div>
           </div>
 
-          <p class="account-autosync-meta">
-            {autoSyncing
-              ? t("Sedang menyinkronkan Lagu Disukai & Playlist di latar belakang…")
-              : status.syncedAt
-                ? t("Tersinkron otomatis · {time}", {
-                    time: new Date(status.syncedAt * 1000).toLocaleTimeString([], {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    }),
-                  })
-                : t("Lagu Disukai & Playlist tersinkron otomatis.")}
-          </p>
+          <div class="account-popover-divider" aria-hidden="true"></div>
 
           <div class="account-popover-actions">
             <button
               type="button"
-              disabled={busy}
-              onclick={() => {
-                open = false;
-                window.dispatchEvent(new Event("sela-refresh-home"));
-                showToast(t("Menyegarkan rekomendasi akun YouTube Music…"));
-              }}
-            >
-              {t("Segarkan Feed Akun")}
-            </button>
-            <button
-              type="button"
+              class="account-menu-row"
               disabled={busy}
               onclick={() => void switchAccount()}
             >
-              {t("Ganti akun Google")}
+              <span class="account-row-icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                  <circle cx="9" cy="7" r="4" />
+                  <path d="M19 8v6M22 11h-6" />
+                </svg>
+              </span>
+              <span class="account-row-label">{t("Ganti akun Google")}</span>
+              <svg class="account-row-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m9 18 6-6-6-6" />
+              </svg>
             </button>
             <button
               type="button"
-              class="account-logout-btn"
+              class="account-menu-row account-logout-btn"
               disabled={busy}
               onclick={() => void logout()}
             >
-              {t("Keluar dari akun")}
+              <span class="account-row-icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                  <polyline points="16 17 21 12 16 7" />
+                  <line x1="21" y1="12" x2="9" y2="12" />
+                </svg>
+              </span>
+              <span class="account-row-label">{t("Keluar dari akun")}</span>
             </button>
           </div>
         {:else}

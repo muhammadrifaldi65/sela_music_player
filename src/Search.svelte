@@ -2,7 +2,12 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { t, errorText } from "./i18n.svelte";
-  import { playTrack, type Entry, type Track } from "./playback.svelte";
+  import {
+    playTrack,
+    type Entry,
+    type Track,
+  } from "./playback.svelte";
+  import { trackArtworkUrl } from "./artwork";
   import PlaylistPicker from "./PlaylistPicker.svelte";
   import { openChannel } from "./channelNav";
   import { showToast } from "./toast.svelte";
@@ -148,11 +153,10 @@
     tracks = [];
     error = "";
     const timer = setTimeout(() => {
-      invoke<{ entries?: Track[] }>("search", { query: q })
+      void invoke<{ entries?: Track[] }>("search", { query: q })
         .then((r) => {
           if (id === revision) {
             tracks = r.entries ?? [];
-            error = "";
           }
         })
         .catch((e) => {
@@ -161,7 +165,7 @@
         .finally(() => {
           if (id === revision) busy = false;
         });
-    }, 450);
+    }, 380);
     return () => {
       clearTimeout(timer);
       revision++;
@@ -406,7 +410,7 @@
             <img
               width="96"
               alt=""
-              src={`https://i.ytimg.com/vi/${encodeURIComponent(item.id)}/mqdefault.jpg`}
+              src={trackArtworkUrl(item, "mqdefault")}
             />
             <span aria-hidden="true">▶</span>
           </button>

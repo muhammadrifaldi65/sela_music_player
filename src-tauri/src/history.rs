@@ -47,6 +47,10 @@ pub fn initialize(db: &Connection) -> rusqlite::Result<()> {
 
 #[tauri::command]
 pub fn listening_history(store: tauri::State<crate::Store>) -> Result<Vec<Listen>, String> {
+    listening_history_core(&store)
+}
+
+pub(crate) fn listening_history_core(store: &crate::Store) -> Result<Vec<Listen>, String> {
     let db = store.0.lock().map_err(|e| e.to_string())?;
     let mut stmt = db
         .prepare("SELECT id,video_id,title,artist,played_at FROM history ORDER BY played_at DESC,id DESC LIMIT 1000")

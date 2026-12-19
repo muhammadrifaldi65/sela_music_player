@@ -6,9 +6,11 @@ import android.app.Dialog
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.util.Base64
 import android.view.Gravity
 import android.view.ViewGroup
@@ -156,9 +158,14 @@ class SelaPlugin(private val activity: Activity) : Plugin(activity) {
         }
         downloads.execute {
             try {
-                val safeName = rawName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "sela-share" }
-                val dir = File(activity.cacheDir, "shared").apply { mkdirs() }
-                val outFile = File(dir, safeName)
+                val safeName = rawName
+                    .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    .replace("..", "_")
+                    .trimStart('.')
+                    .ifBlank { "sela-share" }
+                val dir = File(activity.cacheDir, "shared").apply { mkdirs() }.canonicalFile
+                val outFile = File(dir, safeName).canonicalFile
+                require(outFile.path.startsWith(dir.path + File.separator)) { "Nama berkas tidak valid" }
                 val bytes = Base64.decode(b64, Base64.DEFAULT)
                 outFile.writeBytes(bytes)
                 val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", outFile)
@@ -256,6 +263,8 @@ class SelaPlugin(private val activity: Activity) : Plugin(activity) {
                     )
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
                     settings.userAgentString = CHROME_MOBILE_UA
                 }
                 val cm = CookieManager.getInstance()
@@ -277,7 +286,8 @@ class SelaPlugin(private val activity: Activity) : Plugin(activity) {
 
                 webView.webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                        return false
+                        val scheme = request?.url?.scheme?.lowercase()
+                        return scheme != "https"
                     }
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
@@ -314,6 +324,50 @@ class SelaPlugin(private val activity: Activity) : Plugin(activity) {
                 cm.removeAllCookies { cm.flush() }
             }
             invoke.resolve(JSObject())
+        }
+    }
+
+    @Command fun installApkUpdate(invoke: Invoke) {
+        val rawPath = invoke.getArgs().optString("path", "").trim()
+        if (rawPath.isEmpty()) {
+            invoke.reject("Lokasi berkas APK tidak valid.")
+            return
+        }
+        main.post {
+            try {
+                val updatesRoot = File(activity.cacheDir, "updates").canonicalFile
+                val apkFile = File(rawPath).canonicalFile
+                if (!apkFile.path.startsWith(updatesRoot.path + File.separator) || !apkFile.isFile || !apkFile.name.endsWith(".apk")) {
+                    invoke.reject("Berkas pembaruan tidak valid atau di luar direktori aman.")
+                    return@post
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.packageManager.canRequestPackageInstalls()) {
+                    val permIntent = Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${activity.packageName}"),
+                    ).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    activity.startActivity(permIntent)
+                    invoke.resolve(JSObject().put("status", "permission_required"))
+                    return@post
+                }
+
+                val contentUri = FileProvider.getUriForFile(
+                    activity,
+                    "${activity.packageName}.fileprovider",
+                    apkFile,
+                )
+                val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(contentUri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                activity.startActivity(installIntent)
+                invoke.resolve(JSObject().put("status", "installing"))
+            } catch (failure: Exception) {
+                invoke.reject(failure.message ?: "Gagal membuka installer APK pembaruan.")
+            }
         }
     }
 

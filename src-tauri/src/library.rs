@@ -15,11 +15,7 @@ pub fn initialize(db: &Connection) -> rusqlite::Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS playlist_entries(id INTEGER PRIMARY KEY, playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE, video_id TEXT NOT NULL, title TEXT NOT NULL, channel TEXT, position INTEGER NOT NULL);")
 }
 pub fn add(db: &Connection, playlist: i64, track: Track) -> Result<(), String> {
-    if track.id.len() != 11
-        || !track
-            .id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    if !crate::sources::valid_track_id(&track.id)
         || track.title.trim().is_empty()
         || track.title.len() > 4096
         || track.channel.as_ref().is_some_and(|s| s.len() > 4096)

@@ -886,6 +886,331 @@ export const english: Record<string, string> = {
     "Choose the default top-edge notch size when Sela is minimized.",
   "Kecil (Hover)": "Compact (Hover)",
   "Selalu Besar": "Always Expanded",
+  "Dynamic Island": "Dynamic Island",
+  "Tutup Dynamic Island": "Close Dynamic Island",
+  "Tampilkan notch pemutar melayang di atas layar saat Sela di-minimize.":
+    "Show the floating player notch at the top of your screen when Sela is minimized.",
+  "Tampilkan pil pemutar interaktif menyatu dengan kamera punch-hole di atas layar.":
+    "Show an interactive media pill wrapped around your top punch-hole camera.",
+  "Posisi vertikal kamera (Dynamic Island)": "Camera vertical alignment (Dynamic Island)",
+  "Geser halus bila posisi lubang kamera ponselmu sedikit lebih tinggi atau rendah.":
+    "Fine-tune vertically if your phone's punch-hole camera sits slightly higher or lower.",
+  "Template Tema": "Theme Templates",
+  "Pilih suasana visual siap pakai untuk seluruh aplikasi.":
+    "Pick a curated visual theme for the whole app.",
+  "Gelap elegan khas Sela": "Signature Sela dark studio",
+  "Hitam pekat hemat layar AMOLED": "True pitch-black for AMOLED screens",
+  "Ungu malam atmosferik": "Atmospheric midnight indigo",
+  "Hangat lembut nuansa mawar": "Soft warm charcoal rose",
+  "Hijau zamrud hi-fi bersih": "Crisp hi-fi emerald studio",
+  "Amber hangat ala piringan hitam": "Warm analog vinyl glow",
+  "Biru dingin jernih & modern": "Crisp frost & arctic steel",
+  "Pilihan Tata Letak (Layout)": "Layout Presets",
+  "Ubah kepadatan grid & gaya kartu agar tampilan tidak membosankan.":
+    "Switch grid density and card styling to keep the app fresh.",
+  "Klasik": "Classic",
+  "Proporsi seimbang": "Balanced proportions",
+  "Ringkas": "Compact",
+  "Lebih padat & cepat": "Denser & faster scan",
+  "Editorial": "Editorial",
+  "Artwork besar & lega": "Large gallery artwork",
+  "Gaya kartu": "Card style",
+  "Lembut": "Soft",
+  "Sudut modern membulat": "Modern rounded corners",
+  "Tegas": "Sharp",
+  "Gaya studio kotak": "Crisp studio edges",
+  "Kaca": "Glass",
+  "Frosted glass berkilau": "Luminous frosted glass",
+  "Kosmetik Layar Penuh Lirik": "Fullscreen Lyrics Cosmetics",
+  "Gaya panggung visual default saat membuka Lirik Layar Penuh.":
+    "Default stage style when opening Fullscreen Lyrics.",
+  "Cahaya mengalir 60fps": "Fluid 60fps aurora light",
+  "Piringan hitam berputar": "Spinning vinyl turntable",
+  "Hitam murni kontras tinggi": "Pure black high contrast",
+  "Retro phosphor lo-fi": "Retro phosphor lo-fi",
+  "Kustomisasi lanjutan (warna & slider)": "Advanced customization (colors & sliders)",
+  "Kembalikan warna, layout, dan gaya tampilan ke bawaan Sela.":
+    "Restore colors, layout, and visual styles to Sela defaults.",
+  "Komentar": "Comments",
+  "Stage": "Stage",
+  "Putar lagu untuk melihat komentar YouTube.": "Play a track to view YouTube comments.",
+  "Komentar YouTube hanya tersedia untuk lagu streaming.":
+    "YouTube comments are only available for streaming tracks.",
+  "Memuat komentar…": "Loading comments…",
+  "Komentar tidak tersedia atau dinonaktifkan untuk lagu ini.":
+    "Comments are unavailable or turned off for this track.",
+  "Belum ada komentar untuk lagu ini.": "No comments yet for this track.",
+  "{count} komentar": "{count} comments",
+  "Komentar YouTube": "YouTube Comments",
+  "Urutkan komentar": "Sort comments",
+  "Teratas": "Top",
+  "Kreator": "Creator",
+  "Dipin": "Pinned",
+  "Tampilkan lebih sedikit": "Show less",
+  "Baca selengkapnya": "Read more",
+  "Disukai kreator": "Hearted by creator",
+  "Sembunyikan balasan": "Hide replies",
+  "{count} balasan": "{count} replies",
+  "Lihat balasan": "View replies",
+  "Memuat balasan…": "Loading replies…",
+  "Muat balasan lainnya": "Load more replies",
+  "Muat komentar lainnya": "Load more comments",
+  "Tambahkan komentar…": "Add a comment…",
+  "Kirim komentar": "Post comment",
+  "Komentar berhasil dikirim.": "Comment posted.",
+  "Masuk akun YouTube Music untuk ikut berkomentar":
+    "Sign in with YouTube Music to post comments",
+  "Balas": "Reply",
+  "Tulis balasan…": "Write a reply…",
+  "Kirim balasan": "Post reply",
+  "Balasan berhasil dikirim.": "Reply posted.",
+  "Aktifkan animasi mulus di Sela (tetap jalan meski animasi Windows / AtlasOS dimatikan).":
+    "Enable smooth animations in Sela (stays active even when Windows / AtlasOS animations are disabled).",
+  "Artis YouTube Music": "YouTube Music Artist",
+  "Menyiapkan Radio {name}…": "Starting {name} Radio…",
+  "Masuk akun YouTube Music untuk berlangganan.": "Sign in with YouTube Music to subscribe.",
+  "Berlangganan {name}": "Subscribed to {name}",
+  "Berhenti berlangganan {name}": "Unsubscribed from {name}",
+  "Disubscribe": "Subscribed",
+  "Subscribe": "Subscribe",
+  "Radio": "Radio",
+  "Tab channel": "Channel tabs",
+  "Ikhtisar": "Overview",
+  "Rilisan": "Releases",
+  "Lagu Populer": "Top Songs",
+  "Diskografi & Rilisan": "Discography & Releases",
+  "Penggemar juga menyukai": "Fans might also like",
+  "Single & EP": "Singles & EPs",
+  "Biografi Artis": "Artist Bio",
+  "Tidak ada deskripsi resmi untuk channel ini.": "No official description available for this channel.",
+  "Pendengar bulanan": "Monthly listeners",
+  "Subscriber": "Subscribers",
+  "Katalog dimuat": "Loaded catalog",
+  "rilisan": "releases",
+  "Memuat daftar lagu…": "Loading tracklist…",
+  "Belum ada lagu pada rilisan ini.": "No tracks found in this release.",
+  "Adaptive Artwork Accent": "Adaptive Artwork Accent",
+  "Warna aksen tombol & highlight otomatis mengikuti warna dominan sampul lagu (1x hitung per lagu, 0% beban CPU).":
+    "Automatically match button & highlight accent to the current album cover (sampled once per track, 0% CPU overhead).",
+  "Mode Hemat GPU (Lite Glass)": "GPU Saver Mode (Lite Glass)",
+  "Ganti efek blur kaca berat dengan panel solid rapi untuk FPS maksimal & hemat baterai.":
+    "Replace heavy glass blur filters with crisp solid panels for max FPS and better battery life.",
+  "Urutkan playlist": "Sort playlist",
+  "Lanjutkan": "Continue",
+  "Hapus semua unduhan offline": "Delete all offline downloads",
+  "Gaya Progress Bar": "Progress Bar Style",
+  "Ubah tampilan bar durasi di pemutar & layar lirik (ringan, murni CSS).":
+    "Change the playback scrubber look across the player & lyrics (lightweight pure CSS).",
+  "Minimalis": "Minimal",
+  "Garis tipis bersih": "Clean thin track",
+  "Neon Glow": "Neon Glow",
+  "Kilau lembut ikut aksen": "Soft accent glow",
+  "Waveform": "Waveform",
+  "Pola bilah sinyal audio": "Audio bar waveform",
+  "Tipografi Studio": "Studio Typography",
+  "Lossless (FLAC / ALAC / Hi-Res)": "Lossless (FLAC / ALAC / Hi-Res)",
+  "Sumber Audio & Lossless (Multi-Source)": "Audio Sources & Lossless (Multi-Source)",
+  "Tambahkan server Addon FLAC/ALAC kustom atau aktifkan JioSaavn 320 kbps. YouTube Music otomatis jadi fallback.":
+    "Add custom FLAC/ALAC Addon servers or enable JioSaavn 320 kbps. YouTube Music stays active as automatic fallback.",
+  "Nama sumber (opsional)": "Source name (optional)",
+  "URL server addon (https://…)": "Addon server URL (https://…)",
+  "Uji Koneksi": "Test Health",
+  "Tambah Sumber": "Add Source",
+  "Sumber addon ditambahkan.": "Addon source added.",
+  "Sumber dihapus.": "Source removed.",
+  "Menguji koneksi…": "Testing connection…",
+  "Aktif sebagai fallback utama": "Active as primary fallback",
+  "Audio Lossless Asli": "True Lossless Audio",
+  "Audio Standar (Non-Lossless)": "Standard Audio (Non-Lossless)",
+  "Info kualitas audio": "Audio quality info",
+  "Sumber": "Source",
+  "Tambahkan server Addon FLAC di Pengaturan untuk streaming Lossless.":
+    "Add a FLAC Addon server in Settings for Lossless streaming.",
+  "Dengar Bareng & Remote HP": "Listen Together & Phone Remote",
+  "Dengar Bareng & Remote": "Listen Together & Remote",
+  "Dengar Bareng": "Listen Together",
+  "Remote HP (Wi-Fi)": "Phone Remote (Wi-Fi)",
+  "Sinkronkan musik real-time bersama teman (terintegrasi Discord Party) atau kontrol Sela dari HP.":
+    "Sync music in real time with friends (with Discord Party) or control Sela from your phone.",
+  "Buat Room Baru": "Create New Room",
+  "Lagu, play/pause, dan detik pemutaranmu akan tersinkron ke semua teman di room & tampil sebagai Discord Party.":
+    "Your current song, play/pause, and timestamp sync to everyone in the room & appear as a Discord Party.",
+  "Nama tampilan": "Display name",
+  "Contoh: Ferdy": "e.g. Alex",
+  "Menyiapkan room…": "Creating room…",
+  "Mulai Room Dengar Bareng": "Start Listen Together Room",
+  "Gabung ke Room": "Join a Room",
+  "Tempel link undangan dari Discord (sela-together://…) atau masukkan alamat IP & kode room host.":
+    "Paste a Discord invite link (sela-together://…) or enter the host address & room code.",
+  "Link undangan / Alamat Host": "Invite link / Host address",
+  "Kode Room": "Room Code",
+  "Namamu": "Your name",
+  "Teman Sela": "Sela Friend",
+  "Menghubungkan…": "Connecting…",
+  "Gabung Room": "Join Room",
+  "HOST": "HOST",
+  "TERHUBUNG": "CONNECTED",
+  "Salin Undangan Discord": "Copy Discord Invite",
+  "Salin Link": "Copy Link",
+  "Akhiri Room": "End Room",
+  "Pendengar ({count})": "Listeners ({count})",
+  "Obrolan & Reaksi": "Chat & Reactions",
+  "Kirim reaksi atau pesan singkat ke teman di room ini.":
+    "Send a quick reaction or message to friends in this room.",
+  "Tulis pesan ke room…": "Write a message to the room…",
+  "Kirim": "Send",
+  "Room Dengar Bareng aktif! Status Party tampil di Discord.":
+    "Listen Together room is live! Party status is shown on Discord.",
+  "Berhasil bergabung ke room Dengar Bareng": "Joined Listen Together room",
+  "Sesi Dengar Bareng diakhiri": "Listen Together session ended",
+  "Undangan Discord disalin! Tempel ke chat temanmu.":
+    "Discord invite copied! Paste it into your Discord chat.",
+  "Link room disalin": "Room link copied",
+  "Gagal menyalin ke clipboard": "Failed to copy to clipboard",
+  "Kontrol Sela Desktop dari Ponsel": "Control Sela Desktop from Your Phone",
+  "Tidak perlu install aplikasi tambahan. Cukup scan QR Code dari kamera HP yang terhubung ke Wi-Fi yang sama untuk Play/Pause, Next/Prev, Seek, dan atur Volume.":
+    "No extra app needed. Just scan the QR code from your phone on the same Wi-Fi to Play/Pause, Skip, Seek, and adjust Volume.",
+  "Mengaktifkan Remote…": "Starting Remote…",
+  "Aktifkan Remote HP Wi-Fi": "Enable Wi-Fi Phone Remote",
+  "WI-FI REMOTE AKTIF": "WI-FI REMOTE LIVE",
+  "Scan QR di samping dengan kamera HP atau buka alamat berikut di browser ponsel (Wi-Fi yang sama):":
+    "Scan the QR code with your phone camera or open this URL in your phone browser (same Wi-Fi):",
+  "Salin URL": "Copy URL",
+  "Matikan Remote": "Stop Remote",
+  "URL Remote HP disalin": "Phone Remote URL copied",
+  "Remote HP Wi-Fi aktif. Scan QR dari ponselmu!":
+    "Wi-Fi Phone Remote is live. Scan the QR code from your phone!",
+  "Remote HP Wi-Fi dimatikan": "Wi-Fi Phone Remote stopped",
+  "WASAPI Exclusive (Bit-Perfect DAC)": "WASAPI Exclusive (Bit-Perfect DAC)",
+  "Kirim audio Lossless langsung ke DAC/headphone tanpa resampling Windows Mixer (aplikasi lain sementara hening saat memutar).":
+    "Send Lossless audio directly to your DAC/headphones bypassing Windows Mixer resampling (other apps stay muted during playback).",
+  "AutoMix (Transisi Pintar)": "AutoMix (Smart Transitions)",
+  "Gunakan kurva equal-power (S-curve) halus otomatis saat pergantian lagu agar transisi terasa mulus seperti DJ.":
+    "Use an automatic equal-power cosine S-curve between tracks for seamless DJ-style transitions.",
+  "Animated Album Canvas": "Animated Album Canvas",
+  "Tampilkan sampul album bergerak (motion artwork Apple Music) secara halus di layar Sedang Diputar.":
+    "Display smooth motion album artwork (Apple Music canvas) in Now Playing.",
+  "Kaca cair bening berkilau ala Apple Music":
+    "Translucent specular liquid glass inspired by Apple Music",
+  "Streaming Multi-Source Lossless (FLAC / ALAC / JioSaavn 320k) & WASAPI Exclusive":
+    "Multi-Source Lossless Streaming (FLAC / ALAC / JioSaavn 320k) & WASAPI Exclusive",
+  "Upgrade otomatis dari algoritma YouTube Music ke Lossless FLAC Addon atau JioSaavn 320 kbps secara instan di balik layar, lengkap dengan Stream Switcher dan WASAPI Exclusive Bit-Perfect untuk DAC.":
+    "Keep YouTube Music's algorithm while automatically upgrading playback to Lossless FLAC Addon or JioSaavn 320 kbps behind the scenes, with live Stream Switcher and Bit-Perfect WASAPI Exclusive output.",
+  "Tema Apple Liquid Glass & Animated Album Canvas":
+    "Apple Liquid Glass Theme & Animated Album Canvas",
+  "Tema kaca cair bening berkilau dengan kilau specular ala Apple Music di Desktop & Android, ditambah sampul album bergerak (Animated Album Canvas) di layar Sedang Diputar.":
+    "Translucent specular liquid glass theme inspired by Apple Music across Desktop & Android, plus motion album artwork (Animated Album Canvas) in Now Playing.",
+  "Dengar Bareng (Listen Together + Discord Party) & Remote HP Wi-Fi":
+    "Listen Together (with Discord Party) & Wi-Fi Phone Remote",
+  "Sinkronkan musik real-time antar Desktop & Android lengkap dengan status Discord Party, obrolan & reaksi ikon vektor, serta kontrol pemutar PC langsung dari browser HP via QR Code & PIN.":
+    "Sync playback in real time between Desktop & Android with Discord Party status, live chat & vector reactions, plus control PC playback from any phone browser via QR code & PIN.",
+  "AutoMix Transisi Pintar & Rombak Total Android Native (Jetpack Compose)":
+    "AutoMix Smart Transitions & Full Android Native Redesign (Jetpack Compose)",
+  "Kurva transisi equal-power S-curve seperti DJ, Now Playing Android Full-Bleed estetik dengan blur kabut halus, animasi lirik kinetik halus, serta bar navigasi kaca yang bisa digeser mulus.":
+    "Equal-power S-curve DJ transitions, full-bleed Android Now Playing with soft mist cover feathering, smooth kinetic lyrics animation, and a draggable liquid glass nav bar.",
+  "Pilih karakter huruf judul lagu, artis, dan halaman utama.":
+    "Choose the typeface feel for titles, artists, and headers.",
+  "Modern Sans": "Modern Sans",
+  "Geometris bersih khas Sela": "Clean geometric Sela look",
+  "Editorial Serif": "Editorial Serif",
+  "Klasik bergaya majalah musik": "Classic music magazine feel",
+  "Studio Mono": "Studio Mono",
+  "Presisi teknikal hi-fi": "Technical hi-fi precision",
+  "Gaya Cover Artwork": "Cover Artwork Style",
+  "Tampilkan sampul standar, sleeve piringan hitam, atau disc berputar saat memutar.":
+    "Show a standard sleeve, peeking vinyl record, or spinning disc while playing.",
+  "Sampul album modern": "Modern album sleeve",
+  "Vinyl Sleeve": "Vinyl Sleeve",
+  "Piringan hitam mengintip": "Peeking vinyl record",
+  "Spinning Disc": "Spinning Disc",
+  "Piringan bundar berputar": "Rotating circular disc",
+  "Tekstur Studio Grain": "Subtle Studio Grain",
+  "Tambahkan bintik analog halus di latar agar tampilan terasa hangat & mencegah warna patah (0% CPU).":
+    "Add subtle analog film texture to prevent gradient banding and warm up dark surfaces (0% CPU).",
+  "Memasang pembaruan & memulai ulang Sela…": "Installing update & restarting Sela…",
+  "Memasang…": "Installing…",
+  "Pasang Pembaruan": "Install Update",
+  "Izinkan “Instal aplikasi tak dikenal” untuk Sela di pengaturan Android, lalu tekan “Pasang Pembaruan” lagi.":
+    "Allow “Install unknown apps” for Sela in Android settings, then tap “Install Update” again.",
+  "Paket pembaruan siap dipasang. Konfirmasi dialog sistem Android untuk memperbarui Sela.":
+    "Update package is ready. Confirm the Android system prompt to update Sela.",
+  "File installer untuk perangkat ini belum tersedia di rilis GitHub terbaru.":
+    "Installer file for this device is not available in the latest GitHub release yet.",
+  "Yang baru di v0.4.1": "What's new in v0.4.1",
+  "Dynamic Island Halus Bebas Glitch & Layar Penuh Edge-to-Edge":
+    "Smooth Glitch-Free Dynamic Island & Edge-to-Edge Fullscreen",
+  "Dynamic Island Desktop (transparansi bersih tanpa kotak putih + click-through) & Dynamic Island punch-hole Android dengan tombol ON/OFF, ditambah layar penuh Windows sejati sampai ke tepi bawah.":
+    "Crystal-clear Desktop Dynamic Island with click-through & Android punch-hole Dynamic Island with ON/OFF toggle, plus true edge-to-edge Windows fullscreen.",
+  "Sela Studio Appearance & 7 Kosmetik Ringan (~0% CPU/GPU)":
+    "Sela Studio Appearance & 7 Lightweight Cosmetics (~0% CPU/GPU)",
+  "7 template tema kurasi, 3 tata letak, Adaptive Artwork Accent, Lite Glass hemat GPU, Gaya Progress Bar (Glow/Waveform), Tipografi Studio, Cover Vinyl/Spinning Disc, Mini Equalizer aktif, dan Studio Grain.":
+    "7 curated theme templates, 3 layouts, Adaptive Artwork Accent, GPU-saving Lite Glass, Glow/Waveform scrubbers, Studio Typography, Vinyl/Spinning Disc covers, active Mini Equalizer, and Studio Grain.",
+  "Halaman Artis/Channel Asli, Komentar YouTube & Playlist Baru":
+    "Native Artist/Channel Pages, YouTube Comments & Redesigned Playlists",
+  "Profil artis YouTube Music lengkap (Lagu Populer, Diskografi, Video, Subscribe), tab Komentar langsung di Now Playing (baca, tulis, & balas), serta desain hero Playlist Studio yang modern.":
+    "Full YouTube Music artist profiles (Top Songs, Discography, Videos, Subscribe), live Comments tab in Now Playing (read, post, & reply), and a modern Studio Playlist hero.",
+  "Auto-Update Langsung di Dalam Aplikasi (Windows & Android)":
+    "Seamless In-App Auto-Update (Windows & Android)",
+  "Unduh & pasang pembaruan langsung dari dalam Sela tanpa membuka browser—Windows memperbarui otomatis lalu restart ke versi baru, Android langsung membuka installer sistem.":
+    "Download & install updates directly inside Sela without opening a browser—Windows upgrades silently and relaunches, Android opens the native package installer directly.",
+  "Dialog Native Sela, Perbaikan Lirik Per-Kata & Penguatan Keamanan":
+    "Native Sela Dialogs, Smooth Word-by-Word Lyrics & Security Hardening",
+  "Dialog konfirmasi native menggantikan popup browser, animasi LyricsPlus 60fps bebas glitch (tembus tweak AtlasOS), tombol kapsul modern, dan penguatan keamanan updater serta Wi-Fi Sync.":
+    "Native confirm dialogs replacing browser popups, glitch-free 60fps LyricsPlus (works even on AtlasOS), modern pill buttons, and hardened updater & Wi-Fi Sync security.",
+  "Info kualitas & sumber audio": "Audio quality & source info",
+  "Audio Hi-Fi": "Hi-Fi Audio",
+  "Audio Hi-Fi 320 kbps": "Hi-Fi 320 kbps Audio",
+  "Pilih sumber audio": "Choose audio source",
+  "File Lokal": "Local File",
+  "Pilih sumber stream lagu ini": "Choose stream source for this song",
+  "Memindai…": "Scanning…",
+  "Mencari versi Lossless / Hi-Fi…": "Searching Lossless / Hi-Fi versions…",
+  "Pilih": "Select",
+  "N/A": "N/A",
+  "+ Tambah Server Lossless FLAC di Pengaturan": "+ Add Lossless FLAC Server in Settings",
+  "Beralih ke {source} · {quality}": "Switched to {source} · {quality}",
+  "Klik untuk memilih sumber audio (Lossless / Hi-Fi / YouTube)":
+    "Click to choose audio source (Lossless / Hi-Fi / YouTube)",
+  "Sumber streaming": "Streaming source",
+  "Lossless Addon": "Lossless Addon",
+  "Lossless Addon · FLAC": "Lossless Addon · FLAC",
+  "Memuat katalog Hi-Fi 320 kbps dari JioSaavn…":
+    "Loading 320 kbps Hi-Fi catalog from JioSaavn…",
+  "Memuat katalog Lossless FLAC dari server addon…":
+    "Loading Lossless FLAC catalog from addon servers…",
+  "Belum ada Server Lossless FLAC terhubung":
+    "No Lossless FLAC Server connected yet",
+  "Katalog JioSaavn sedang tidak merespons":
+    "JioSaavn catalog is not responding right now",
+  "Hubungkan server Addon Sela (FLAC / ALAC / Hi-Res) di Pengaturan agar katalog Lossless muncul langsung di Beranda & Pencarian.":
+    "Connect a Sela Addon server (FLAC / ALAC / Hi-Res) in Settings so Lossless catalogs appear directly on Home & Search.",
+  "Coba muat ulang untuk mengambil lagu 320 kbps AAC dari JioSaavn.":
+    "Try reloading to fetch 320 kbps AAC tracks from JioSaavn.",
+  "Buka Pengaturan Sumber Audio": "Open Audio Source Settings",
+  "Muat ulang JioSaavn": "Reload JioSaavn",
+  "Stream langsung 320 kbps AAC dari JioSaavn":
+    "Direct 320 kbps AAC streaming from JioSaavn",
+  "Pilihan lagu populer kualitas 320 kbps":
+    "Popular tracks in 320 kbps quality",
+  "Artis internasional kualitas tinggi": "High-quality international artists",
+  "Katalog FLAC / Hi-Res Lossless langsung dari server addon":
+    "Direct FLAC / Hi-Res Lossless catalog from addon server",
+  "Putar sekarang": "Play now",
+  "Filter sumber pencarian": "Search source filter",
+  "Semua Sumber": "All Sources",
+  "Lossless & Hi-Fi (JioSaavn / Addon)": "Lossless & Hi-Fi (JioSaavn / Addon)",
+  "Lossless & Hi-Fi": "Lossless & Hi-Fi",
+  "Tampilkan stream sumber lain di Beranda":
+    "Show other audio sources on Home",
+  "Gabungkan katalog Lossless FLAC & Hi-Fi 320k dari sumber yang aktif langsung ke Beranda utama beserta badge kualitasnya.":
+    "Merge active Lossless FLAC & Hi-Fi 320k catalogs directly into the main Home feed with quality badges.",
+  "Pilihan lagu populer kualitas 320 kbps dari JioSaavn":
+    "Popular tracks in 320 kbps quality from JioSaavn",
+  "Sumber Audio & Lossless (Auto-Upgrade)":
+    "Audio Sources & Lossless (Auto-Upgrade)",
+  "Saat mode Lossless / Tertinggi aktif, setiap lagu dari Beranda (Untuk Kamu), Pencarian, Playlist, dan Autoplay YouTube Music otomatis ditingkatkan ke Addon FLAC atau JioSaavn 320 kbps jika tersedia, lalu fallback instan ke Opus bila tidak ada.":
+    "When Lossless / Highest mode is enabled, every song played from Home (For You), Search, Playlists, and YouTube Music Autoplay is automatically upgraded to Addon FLAC or JioSaavn 320 kbps when available, with instant fallback to Opus otherwise.",
+  "hasil": "results",
 };
 export const errorMessages: Record<string, [string, string]> = {
   SETTINGS_LANGUAGE: ["Bahasa tidak valid.", "Invalid language."],

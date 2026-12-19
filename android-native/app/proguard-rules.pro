@@ -1,0 +1,8 @@
+-keep class app.sela.android.SelaCore { *; }
+-keep class app.sela.playback.** { *; }
+-dontwarn javax.script.**
+-dontwarn org.mozilla.javascript.**
+-dontwarn org.jsoup.**
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-keep class org.schabi.newpipe.** { *; }

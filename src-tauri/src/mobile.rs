@@ -333,3 +333,20 @@ pub async fn open_external_url(url: String, app: tauri::AppHandle) -> Result<(),
     call(&app, "openExternalUrl", json!({ "url": url })).await?;
     Ok(())
 }
+
+pub async fn install_apk_update(
+    app: &tauri::AppHandle,
+    apk_path: &std::path::Path,
+) -> Result<String, String> {
+    let response = call(
+        app,
+        "installApkUpdate",
+        json!({ "path": apk_path.to_string_lossy() }),
+    )
+    .await?;
+    Ok(response
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("installing")
+        .to_string())
+}

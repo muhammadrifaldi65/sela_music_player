@@ -31,6 +31,7 @@
     downloadedBytes: 0,
     totalBytes: 0,
   });
+  let statusNotice = $state("");
   let error = $state("");
 
   const open = $derived(Boolean(update && update.updateAvailable));
@@ -45,12 +46,13 @@
     if (!open) {
       busy = false;
       error = "";
+      statusNotice = "";
       progress = { stage: "idle", downloadedBytes: 0, totalBytes: 0 };
     }
   });
 
   $effect(() => {
-    if (!busy || !isDesktop) return;
+    if (!busy) return;
     const timer = setInterval(() => {
       void invoke<DownloadProgress>("update_download_progress")
         .then((p) => (progress = p))
@@ -71,7 +73,8 @@
   async function startUpdate() {
     if (!update || busy) return;
     error = "";
-    if (isDesktop && update.downloadUrl) {
+    statusNotice = "";
+    if (update.downloadUrl) {
       busy = true;
       progress = {
         stage: "downloading",
@@ -79,10 +82,22 @@
         totalBytes: update.assetSizeBytes ?? 0,
       };
       try {
-        await invoke("download_and_install_update", {
+        const res = await invoke<string>("download_and_install_update", {
           downloadUrl: update.downloadUrl,
           version: update.latestVersion,
         });
+        if (!isDesktop) {
+          busy = false;
+          if (res === "permission_required") {
+            statusNotice = t(
+              "Izinkan “Instal aplikasi tak dikenal” untuk Sela di pengaturan Android, lalu tekan “Pasang Pembaruan” lagi.",
+            );
+          } else {
+            statusNotice = t(
+              "Paket pembaruan siap dipasang. Konfirmasi dialog sistem Android untuk memperbarui Sela.",
+            );
+          }
+        }
       } catch (e) {
         error = errorText(e);
         busy = false;
@@ -90,13 +105,9 @@
       return;
     }
 
-    const targetUrl = update.downloadUrl || update.releaseUrl;
-    try {
-      await invoke("open_external_url", { url: targetUrl });
-      onClose();
-    } catch (e) {
-      error = errorText(e);
-    }
+    error = t(
+      "File installer untuk perangkat ini belum tersedia di rilis GitHub terbaru.",
+    );
   }
 </script>
 
@@ -155,12 +166,14 @@
       </div>
     {/if}
 
-    {#if busy && isDesktop}
+    {#if busy}
       <div class="update-progress-wrap" role="status">
         <div class="update-progress-head">
           <span>
             {progress.stage === "launching"
-              ? t("Membuka installer pembaruan…")
+              ? isDesktop
+                ? t("Memasang pembaruan & memulai ulang Sela…")
+                : t("Membuka installer pembaruan…")
               : t("Mengunduh pembaruan…")}
           </span>
           <span>
@@ -176,6 +189,10 @@
           ></div>
         </div>
       </div>
+    {/if}
+
+    {#if statusNotice}
+      <p class="special-notice" role="status">{statusNotice}</p>
     {/if}
 
     {#if error}
@@ -225,14 +242,16 @@
         <button
           type="button"
           class="primary-button"
-          disabled={busy}
+          disabled={busy || !update.downloadUrl}
           onclick={() => void startUpdate()}
         >
           {busy
-            ? t("Mengunduh…")
-            : isDesktop && update.downloadUrl
-              ? t("Unduh & Pasang")
-              : t("Unduh APK")}
+            ? progress.stage === "launching"
+              ? t("Memasang…")
+              : t("Mengunduh…")
+            : statusNotice
+              ? t("Pasang Pembaruan")
+              : t("Unduh & Pasang")}
         </button>
       </div>
     </div>

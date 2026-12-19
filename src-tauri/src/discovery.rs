@@ -963,6 +963,10 @@ fn to_profile(region: &str, reset_at: i64, model: TasteModel) -> DiscoveryProfil
 
 #[tauri::command]
 pub fn get_discovery_profile(store: tauri::State<Store>) -> Result<DiscoveryProfile, String> {
+    get_discovery_profile_core(&store)
+}
+
+pub(crate) fn get_discovery_profile_core(store: &Store) -> Result<DiscoveryProfile, String> {
     let db = store.0.lock().map_err(|e| e.to_string())?;
     let (region, reset_at) = read_region_and_reset(&db)?;
     let model = build_taste_model(&db, reset_at, now_secs(), 0)?;
@@ -973,6 +977,13 @@ pub fn get_discovery_profile(store: tauri::State<Store>) -> Result<DiscoveryProf
 pub fn set_discovery_region(
     region: String,
     store: tauri::State<Store>,
+) -> Result<DiscoveryProfile, String> {
+    set_discovery_region_core(region, &store)
+}
+
+pub(crate) fn set_discovery_region_core(
+    region: String,
+    store: &Store,
 ) -> Result<DiscoveryProfile, String> {
     let code = region.trim().to_ascii_uppercase();
     if !valid_region(&code) {
@@ -996,15 +1007,18 @@ pub fn submit_track_feedback(
     signal: i8,
     store: tauri::State<Store>,
 ) -> Result<DiscoveryProfile, String> {
+    submit_track_feedback_core(track, signal, &store)
+}
+
+pub(crate) fn submit_track_feedback_core(
+    track: Track,
+    signal: i8,
+    store: &Store,
+) -> Result<DiscoveryProfile, String> {
     if !matches!(signal, -1 | 0 | 1) {
         return Err("Sinyal umpan balik tidak valid.".into());
     }
-    if track.id.len() != 11
-        || !track
-            .id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-    {
+    if !crate::sources::valid_track_id(&track.id) {
         return Err("ID lagu tidak valid.".into());
     }
     let db = store.0.lock().map_err(|e| e.to_string())?;
@@ -1025,11 +1039,18 @@ pub fn submit_track_feedback(
         .map_err(|e| e.to_string())?;
     }
     let (region, reset_at) = read_region_and_reset(&db)?;
-    if let Some(cookie) = crate::ytm_auth::active_cookie(&db) {
-        let vid = track.id.clone();
-        tauri::async_runtime::spawn(async move {
-            crate::ytm_auth::push_feedback(&cookie, &vid, signal).await;
-        });
+    if crate::sources::is_yt_video_id(&track.id) {
+        if let Some(cookie) = crate::ytm_auth::active_cookie(&db) {
+            let vid = track.id.clone();
+            let fut = async move {
+                crate::ytm_auth::push_feedback(&cookie, &vid, signal).await;
+            };
+            if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                handle.spawn(fut);
+            } else {
+                tauri::async_runtime::spawn(fut);
+            }
+        }
     }
     let model = build_taste_model(&db, reset_at, now_secs(), 0)?;
     Ok(to_profile(&region, reset_at, model))
@@ -1037,6 +1058,10 @@ pub fn submit_track_feedback(
 
 #[tauri::command]
 pub fn reset_home_activity(store: tauri::State<Store>) -> Result<DiscoveryProfile, String> {
+    reset_home_activity_core(&store)
+}
+
+pub(crate) fn reset_home_activity_core(store: &Store) -> Result<DiscoveryProfile, String> {
     let mut db = store.0.lock().map_err(|e| e.to_string())?;
     let now = now_secs().max(1);
     let tx = db.transaction().map_err(|e| e.to_string())?;
@@ -1057,6 +1082,13 @@ pub fn reset_home_activity(store: tauri::State<Store>) -> Result<DiscoveryProfil
 pub async fn discovery_feed(
     rotation: Option<usize>,
     store: tauri::State<'_, Store>,
+) -> Result<DiscoveryFeed, String> {
+    discovery_feed_core(rotation, &store).await
+}
+
+pub(crate) async fn discovery_feed_core(
+    rotation: Option<usize>,
+    store: &Store,
 ) -> Result<DiscoveryFeed, String> {
     let rot = rotation.unwrap_or(0);
     let (region, reset_at, model, selected_genres, ytm_creds) = {
@@ -1180,7 +1212,7 @@ pub async fn discovery_feed(
 
     let region_r0 = region.clone();
     let seed_r0 = seed_ids.first().cloned();
-    let radio_task_0 = tauri::async_runtime::spawn(async move {
+    let radio_task_0 = tokio::spawn(async move {
         match seed_r0 {
             Some(id) => recommendations::radio_in(&id, &region_r0).await.unwrap_or_default(),
             None => Vec::new(),
@@ -1189,7 +1221,7 @@ pub async fn discovery_feed(
 
     let region_r1 = region.clone();
     let seed_r1 = seed_ids.get(1).cloned();
-    let radio_task_1 = tauri::async_runtime::spawn(async move {
+    let radio_task_1 = tokio::spawn(async move {
         match seed_r1 {
             Some(id) => recommendations::radio_in(&id, &region_r1).await.unwrap_or_default(),
             None => Vec::new(),
@@ -1199,27 +1231,27 @@ pub async fn discovery_feed(
     let c_core = client.clone();
     let reg_core = region.clone();
     let q_core = core_query.to_string();
-    let core_task = tauri::async_runtime::spawn(async move {
+    let core_task = tokio::spawn(async move {
         search_regional_songs(&c_core, &q_core, &reg_core, 18).await
     });
 
     let c_sec = client.clone();
     let reg_sec = region.clone();
     let q_sec = fallback_genre_query.unwrap_or(secondary_query).to_string();
-    let secondary_task = tauri::async_runtime::spawn(async move {
+    let secondary_task = tokio::spawn(async move {
         search_regional_songs(&c_sec, &q_sec, &reg_sec, 14).await
     });
 
     let c_exp = client.clone();
     let reg_exp = region.clone();
     let q_exp = explore_query.to_string();
-    let explore_task = tauri::async_runtime::spawn(async move {
+    let explore_task = tokio::spawn(async move {
         search_regional_songs(&c_exp, &q_exp, &reg_exp, 14).await
     });
 
     let c_reg = client;
     let reg_reg = region.clone();
-    let regional_task = tauri::async_runtime::spawn(async move {
+    let regional_task = tokio::spawn(async move {
         home::regional_trending_tracks(&c_reg, &reg_reg).await
     });
 

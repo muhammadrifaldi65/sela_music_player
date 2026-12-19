@@ -99,23 +99,56 @@
 
   const polledPosition = $derived(playback.state?.position ?? 0);
   const paused = $derived(Boolean(playback.state?.paused));
-  let smoothPos = $state(0);
+  let smoothPos = $state(untrack(() => playback.state?.position ?? 0));
+  let lastTrackForClock: string | null = null;
+  let lastPolledForClock = untrack(() => playback.state?.position ?? 0);
+  let didInitialScroll = false;
 
+  // Monotonic drift-corrected 60fps clock (prevents backwards flicker on 400ms IPC polls)
   $effect(() => {
+    const tid = lyricStore.trackId;
     const base = polledPosition;
-    smoothPos = base;
-    if (!lyricStore.wordSynced || paused) return;
+    const isPaused = paused;
+    const trackChanged = tid !== lastTrackForClock;
+    lastTrackForClock = tid;
+
+    if (trackChanged) {
+      didInitialScroll = false;
+    }
+
+    if (isPaused) {
+      smoothPos = base;
+      lastPolledForClock = base;
+      return;
+    }
+
+    const current = untrack(() => smoothPos);
+    const drift = base - current;
+    // Snap cleanly on mount/track change or real user seek (> 0.45s); otherwise stay monotonic and blend gently
+    const startPos =
+      trackChanged || Math.abs(drift) > 0.45 || base < lastPolledForClock - 0.35
+        ? base
+        : current;
+    lastPolledForClock = base;
+    smoothPos = startPos;
+
+    // Gentle catch-up rate (0.92x to 1.08x) eliminates drift without any visible jump
+    const rate =
+      trackChanged || Math.abs(drift) > 0.45
+        ? 1
+        : Math.max(0.92, Math.min(1.08, 1 + drift * 0.45));
+
     const anchor = performance.now();
     let raf = 0;
     const tick = () => {
-      smoothPos = base + (performance.now() - anchor) / 1000;
+      smoothPos = startPos + ((performance.now() - anchor) / 1000) * rate;
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   });
 
-  const position = $derived(lyricStore.wordSynced ? smoothPos : polledPosition);
+  const position = $derived(smoothPos);
   const lines = $derived(lyricStore.lines);
   const result = $derived(lyricStore.result);
   const track = $derived(playback.selected ?? playback.current?.track ?? null);
@@ -155,21 +188,39 @@
   $effect(() => {
     const idx = active;
     const panel = scrollEl;
-    if (idx < 0 || !panel) return;
-    const line = panel.querySelector<HTMLButtonElement>('button[aria-current="true"]');
-    if (!line) return;
-    const top =
-      line.getBoundingClientRect().top -
-      panel.getBoundingClientRect().top +
-      panel.scrollTop -
-      panel.clientHeight / 2 +
-      line.clientHeight / 2;
-    panel.scrollTo({
-      top: Math.max(0, top),
-      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "auto"
-        : "smooth",
-    });
+    const _len = lines.length;
+    if (idx < 0 || !panel || _len === 0) return;
+
+    const instant = !didInitialScroll;
+    let raf1 = 0;
+    let raf2 = 0;
+    const centerActive = (attempt: number) => {
+      const line = panel.querySelector<HTMLButtonElement>('button[aria-current="true"]');
+      if (!line) return;
+      if (panel.clientHeight === 0 && attempt < 2) {
+        raf2 = requestAnimationFrame(() => centerActive(attempt + 1));
+        return;
+      }
+      const top =
+        line.getBoundingClientRect().top -
+        panel.getBoundingClientRect().top +
+        panel.scrollTop -
+        panel.clientHeight / 2 +
+        line.clientHeight / 2;
+      panel.scrollTo({
+        top: Math.max(0, top),
+        behavior:
+          instant || document.documentElement.dataset.animations === "false"
+            ? "auto"
+            : "smooth",
+      });
+      didInitialScroll = true;
+    };
+    raf1 = requestAnimationFrame(() => centerActive(0));
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
   });
 
   function translationSub(index: number, original: string): string {
@@ -230,14 +281,18 @@
           data-distance={Math.min(distance, 4)}
           data-state={lineState}
           disabled={!canSeek}
-          onclick={() =>
-            void invoke("seek", { seconds: Math.max(0, line.time + offset) })
+          onclick={() => {
+            const target = Math.max(0, line.time + offset);
+            smoothPos = target;
+            lastPolledForClock = target;
+            void invoke("seek", { seconds: target })
               .then(() => {
                 seekError = "";
               })
               .catch((e) => {
                 seekError = String(e);
-              })}
+              });
+          }}
         >
           {#if line.words && line.words.length > 0 && index === active}
             <span class="lyric-words">
@@ -246,8 +301,8 @@
                 {@const wEnd = Math.max(wStart + 0.08, word.end + offset)}
                 {@const pct = position <= wStart ? 0 : position >= wEnd ? 100 : ((position - wStart) / (wEnd - wStart)) * 100}
                 <span
-                  class={`lyric-word ${pct >= 99 ? "is-sung" : pct > 0 ? "is-singing" : ""} ${word.bg ? "is-bg-word" : ""}`}
-                  style={`--wp: ${pct.toFixed(1)}%`}
+                  class={`lyric-word ${pct >= 100 ? "is-sung" : pct > 0 ? "is-singing" : ""} ${word.bg ? "is-bg-word" : ""}`}
+                  style={pct > 0 && pct < 100 ? `--wp: ${pct.toFixed(1)}%` : undefined}
                 >{word.text}</span>
               {/each}
             </span>

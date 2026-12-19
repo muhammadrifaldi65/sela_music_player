@@ -155,22 +155,31 @@ pub fn create_backup_now(
     create_snapshot(&db, &dir)
 }
 
-#[tauri::command]
-pub fn restore_auto_backup(
+pub(crate) fn restore_auto_backup_core(
     filename: String,
-    app: tauri::AppHandle,
-    store: tauri::State<Store>,
+    app_data: &Path,
+    store: &Store,
 ) -> Result<sync::SyncImportSummary, String> {
     if parse_backup_ts(&filename).is_none() || filename.contains(['/', '\\']) {
         return Err("Nama berkas cadangan tidak valid.".into());
     }
-    let path = backup_dir(&app.path().app_data_dir().map_err(|e| e.to_string())?).join(&filename);
+    let path = backup_dir(app_data).join(&filename);
     let raw = std::fs::read_to_string(&path)
         .map_err(|_| "Berkas cadangan tidak ditemukan.".to_string())?;
     let payload: sync::SyncPayload =
         serde_json::from_str(&raw).map_err(|_| "Format cadangan rusak.".to_string())?;
     let mut db = store.0.lock().map_err(|e| e.to_string())?;
     sync::merge_payload(&mut db, payload)
+}
+
+#[tauri::command]
+pub fn restore_auto_backup(
+    filename: String,
+    app: tauri::AppHandle,
+    store: tauri::State<Store>,
+) -> Result<sync::SyncImportSummary, String> {
+    let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    restore_auto_backup_core(filename, &app_data, store.inner())
 }
 
 #[cfg(test)]

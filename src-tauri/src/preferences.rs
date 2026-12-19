@@ -134,10 +134,22 @@ pub fn music_genres() -> &'static [Genre] {
     &GENRES
 }
 
-#[tauri::command]
-pub fn music_preferences(store: tauri::State<Store>) -> Result<Option<Vec<String>>, String> {
+pub(crate) fn music_preferences_core(store: &Store) -> Result<Option<Vec<String>>, String> {
     let db = store.0.lock().map_err(|e| e.to_string())?;
     read(&db)
+}
+
+pub(crate) fn save_music_preferences_core(
+    genres: Vec<String>,
+    store: &Store,
+) -> Result<Vec<String>, String> {
+    let mut db = store.0.lock().map_err(|e| e.to_string())?;
+    save(&mut db, genres)
+}
+
+#[tauri::command]
+pub fn music_preferences(store: tauri::State<Store>) -> Result<Option<Vec<String>>, String> {
+    music_preferences_core(store.inner())
 }
 
 #[tauri::command]
@@ -145,8 +157,7 @@ pub fn save_music_preferences(
     genres: Vec<String>,
     store: tauri::State<Store>,
 ) -> Result<Vec<String>, String> {
-    let mut db = store.0.lock().map_err(|e| e.to_string())?;
-    save(&mut db, genres)
+    save_music_preferences_core(genres, store.inner())
 }
 
 #[cfg(test)]

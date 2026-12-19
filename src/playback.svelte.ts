@@ -1,13 +1,65 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { RepeatMode } from "./advance";
+import { rememberTrackArtwork } from "./artwork";
 
-export type Track = { id: string; title: string; channel?: string | null };
+export type Track = {
+  id: string;
+  title: string;
+  channel?: string | null;
+  thumbnail?: string | null;
+};
 export type Entry = { entry_id: number; track: Track };
 export type AudioInfo = {
   codec: string;
   sampleRate?: number | null;
   bitrateKbps?: number | null;
+  bitDepth?: number | null;
+  sourceId?: string | null;
+  sourceName?: string | null;
+  sourceKind?: string | null;
+  qualityLabel?: string | null;
+  artworkUrl?: string | null;
   lossless: boolean;
+};
+export type MultiSourceTrack = {
+  id: string;
+  title: string;
+  artist: string;
+  album?: string | null;
+  thumbnail?: string | null;
+  durationSec?: number | null;
+  sourceId: string;
+  sourceName: string;
+  sourceKind: "addon" | "jiosaavn" | "youtube";
+  qualityBadge?: string | null;
+  isLossless: boolean;
+  directUrl?: string | null;
+  codec?: string | null;
+  kbps?: number | null;
+  sampleRate?: number | null;
+  bitDepth?: number | null;
+};
+export type MultiSourceShelf = {
+  id: string;
+  title: string;
+  subtitle: string;
+  sourceKind: string;
+  items: MultiSourceTrack[];
+};
+export type StreamOption = {
+  id: string;
+  sourceId: string;
+  sourceName: string;
+  sourceKind: "addon" | "jiosaavn" | "youtube";
+  codec: string;
+  kbps?: number | null;
+  sampleRate?: number | null;
+  bitDepth?: number | null;
+  isLossless: boolean;
+  qualityLabel: string;
+  available: boolean;
+  note?: string | null;
+  url?: string | null;
 };
 export type PlaybackState = {
   position: number | null;
@@ -125,6 +177,81 @@ export async function playTrack(track: Track, entryId?: number) {
       window.dispatchEvent(new Event("playback-changed"));
     }
   }
+}
+
+export async function playMultiSourceTrack(item: MultiSourceTrack) {
+  rememberTrackArtwork(item.id, item.thumbnail);
+  const track: Track = {
+    id: item.id,
+    title: item.title,
+    channel: item.artist,
+    thumbnail: item.thumbnail ?? null,
+  };
+  const mobile = (await platform) === "android";
+  if (mobile || !item.directUrl) {
+    return playTrack(track);
+  }
+  const request = ++playback.revision;
+  playback.requesting = true;
+  playback.loading = true;
+  playback.selected = track;
+  window.dispatchEvent(new Event("playback-changed"));
+  try {
+    const entryId = await invoke<number>("enqueue", {
+      track: { id: track.id, title: track.title, channel: track.channel ?? null },
+    });
+    window.dispatchEvent(new Event("queue-changed"));
+    if (request !== playback.revision) return;
+    await invoke("play_direct_stream", {
+      track: { id: track.id, title: track.title, channel: track.channel ?? null },
+      entryId,
+      streamUrl: item.directUrl,
+      audioInfo: {
+        codec: item.codec ?? (item.isLossless ? "FLAC" : "AAC"),
+        bitrateKbps: item.kbps ?? null,
+        sampleRate: item.sampleRate ?? 44100,
+        bitDepth: item.bitDepth ?? 16,
+        lossless: item.isLossless,
+        sourceId: item.sourceId,
+        sourceName: item.sourceName,
+        sourceKind: item.sourceKind,
+        qualityLabel: item.qualityBadge ?? item.sourceName,
+      },
+    });
+    if (request === playback.revision) {
+      playback.current = { entry_id: entryId, track };
+    }
+  } catch (error) {
+    if (request === playback.revision) throw error;
+  } finally {
+    if (request === playback.revision) {
+      playback.requesting = false;
+      playback.loading = false;
+      playback.selected = null;
+      window.dispatchEvent(new Event("playback-changed"));
+    }
+  }
+}
+
+export async function switchActiveStream(opt: StreamOption) {
+  await invoke("switch_active_stream", {
+    sourceKind: opt.sourceKind,
+    sourceId: opt.sourceId,
+    sourceName: opt.sourceName,
+    streamUrl: opt.url ?? null,
+    audioInfo: {
+      codec: opt.codec,
+      bitrateKbps: opt.kbps ?? null,
+      sampleRate: opt.sampleRate ?? null,
+      bitDepth: opt.bitDepth ?? null,
+      lossless: opt.isLossless,
+      sourceId: opt.sourceId,
+      sourceName: opt.sourceName,
+      sourceKind: opt.sourceKind,
+      qualityLabel: opt.qualityLabel,
+    },
+  });
+  window.dispatchEvent(new Event("playback-changed"));
 }
 
 export async function changePlayback(

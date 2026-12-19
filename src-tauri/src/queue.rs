@@ -28,11 +28,7 @@ pub fn append(db: &Connection, track: Track) -> Result<i64, String> {
     Ok(db.last_insert_rowid())
 }
 fn validate_track(track: &Track) -> Result<(), String> {
-    if track.id.len() != 11
-        || !track
-            .id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    if !crate::sources::valid_track_id(&track.id)
         || track.title.trim().is_empty()
         || track.title.len() > 4096
         || track.channel.as_ref().is_some_and(|s| s.len() > 4096)

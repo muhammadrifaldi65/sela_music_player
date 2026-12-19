@@ -172,6 +172,10 @@ fn persist(db: &mut Connection, name: &str, tracks: &[Track]) -> Result<i64, Str
 
 #[tauri::command]
 pub async fn save_community_playlist(id: String, name: String, store: tauri::State<'_, Store>) -> Result<i64, String> {
+    save_community_playlist_core(id, name, &store).await
+}
+
+pub(crate) async fn save_community_playlist_core(id: String, name: String, store: &Store) -> Result<i64, String> {
     let name = playlist_name(&name)?;
     let tracks = community_playlist_tracks(id).await?;
     let mut db = store.0.lock().map_err(|e| e.to_string())?;

@@ -10,7 +10,30 @@
   let changing = $state(false);
   let savingOpen = $state(false);
   let saveName = $state("");
+  let listEl = $state<HTMLOListElement | null>(null);
+  let didQueueInitialScroll = false;
   let refreshRequest = 0;
+
+  $effect(() => {
+    const activeId = playback.state?.entryId;
+    const list = listEl;
+    const _len = entries.length;
+    if (activeId == null || !list || _len === 0) return;
+    const instant = !didQueueInitialScroll;
+    const raf = requestAnimationFrame(() => {
+      const currentItem = list.querySelector<HTMLLIElement>('li[aria-current="true"]');
+      if (!currentItem) return;
+      currentItem.scrollIntoView({
+        block: "center",
+        behavior:
+          instant || document.documentElement.dataset.animations === "false"
+            ? "auto"
+            : "smooth",
+      });
+      didQueueInitialScroll = true;
+    });
+    return () => cancelAnimationFrame(raf);
+  });
 
   async function refresh() {
     const request = ++refreshRequest;
@@ -177,7 +200,7 @@
     <p>{t("Tambahkan lagu dari pencarian.")}</p>
   {/if}
 
-  <ol>
+  <ol bind:this={listEl}>
     {#each entries as e, index (e.entry_id)}
       <li
         class={playback.state?.entryId === e.entry_id ? "queue-song is-playing" : "queue-song"}
@@ -196,7 +219,17 @@
         }}
       >
         <span class="queue-number">
-          {playback.state?.entryId === e.entry_id ? "♪" : index + 1}
+          {#if playback.state?.entryId === e.entry_id}
+            <span
+              class="sela-eq-bars"
+              class:is-paused={Boolean(playback.state?.paused)}
+              aria-hidden="true"
+            >
+              <i></i><i></i><i></i>
+            </span>
+          {:else}
+            {index + 1}
+          {/if}
         </span>
         <img
           class="queue-artwork"

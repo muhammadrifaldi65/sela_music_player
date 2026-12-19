@@ -1,7 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
-  import { getCurrentWindow } from "@tauri-apps/api/window";
   import { changePlayback, playback, playTrack } from "./playback.svelte";
   import Icon from "./Icon.svelte";
   import SelaIcon from "./SelaIcon.svelte";
@@ -31,7 +30,6 @@
   }
 
   let fullscreen = $state(false);
-  let wasMaximizedBeforeFs = false;
   let switchingVideo = $state(false);
   let fx = $state<AudioEffects | null>(null);
   let error = $state("");
@@ -227,20 +225,9 @@
 
   async function toggleFullscreen() {
     try {
-      const win = getCurrentWindow();
-      const cur = await win.isFullscreen();
-      if (!cur) {
-        wasMaximizedBeforeFs = await win.isMaximized().catch(() => false);
-        if (wasMaximizedBeforeFs) await win.unmaximize().catch(() => {});
-        await win.setFullscreen(true);
-      } else {
-        await win.setFullscreen(false);
-        if (wasMaximizedBeforeFs) {
-          wasMaximizedBeforeFs = false;
-          await win.maximize().catch(() => {});
-        }
-      }
-      fullscreen = !cur;
+      const next = !fullscreen;
+      await invoke("set_true_fullscreen", { enabled: next });
+      fullscreen = next;
     } catch {
       // ignore
     }
@@ -248,13 +235,8 @@
 
   async function closeKaraoke() {
     try {
-      const win = getCurrentWindow();
-      if (await win.isFullscreen()) {
-        await win.setFullscreen(false);
-        if (wasMaximizedBeforeFs) {
-          wasMaximizedBeforeFs = false;
-          await win.maximize().catch(() => {});
-        }
+      if (fullscreen) {
+        await invoke("set_true_fullscreen", { enabled: false });
       }
     } catch {
       // ignore

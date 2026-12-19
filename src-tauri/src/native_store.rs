@@ -58,6 +58,26 @@ pub fn request(db: &Connection, request: Value) -> Result<Value, String> {
                 .map_err(|e| format!("Invalid track: {e}"))?;
             Ok(json!({"entry_id":crate::queue::append(db,track)?}))
         }
+        "select_or_append" => {
+            let track: crate::library::Track = serde_json::from_value(request["track"].clone())
+                .map_err(|e| format!("Invalid track: {e}"))?;
+            let current_match: Option<i64> = db
+                .query_row(
+                    "SELECT q.id FROM queue_state s JOIN queue_entries q ON q.id = s.current_entry WHERE s.id = 1 AND q.video_id = ?1",
+                    [&track.id],
+                    |row| row.get(0),
+                )
+                .ok();
+            let entry_id = if let Some(existing_id) = current_match {
+                existing_id
+            } else {
+                let id = crate::queue::append(db, track)?;
+                db.execute("UPDATE queue_state SET current_entry=?1 WHERE id=1", [id])
+                    .map_err(|e| e.to_string())?;
+                id
+            };
+            Ok(json!({"entry_id": entry_id}))
+        }
         "options" => {
             let repeat = request["repeat"]
                 .as_str()
@@ -125,5 +145,34 @@ mod tests {
             request(&db, json!({"action":"snapshot"})).unwrap()["repeat"],
             "once"
         );
+    }
+
+    #[test]
+    fn select_or_append_advances_current_entry_without_duplicating_active_track() {
+        let db = Connection::open_in_memory().unwrap();
+        crate::queue::initialize(&db).unwrap();
+        crate::history::initialize(&db).unwrap();
+        initialize(&db).unwrap();
+
+        let t1 = json!({"id":"aaaaaaaaaaa","title":"Stuck On You","channel":"Lionel"});
+        let t2 = json!({"id":"bbbbbbbbbbb","title":"Hello","channel":"Lionel"});
+        let id1 = request(&db, json!({"action":"select_or_append","track":t1}))
+            .unwrap()["entry_id"]
+            .as_i64()
+            .unwrap();
+        let id1_again = request(&db, json!({"action":"select_or_append","track":t1}))
+            .unwrap()["entry_id"]
+            .as_i64()
+            .unwrap();
+        assert_eq!(id1, id1_again);
+
+        let id2 = request(&db, json!({"action":"select_or_append","track":t2}))
+            .unwrap()["entry_id"]
+            .as_i64()
+            .unwrap();
+        assert_ne!(id1, id2);
+        let snap = request(&db, json!({"action":"snapshot"})).unwrap();
+        assert_eq!(snap["current_entry"], id2);
+        assert_eq!(snap["entries"].as_array().unwrap().len(), 2);
     }
 }
