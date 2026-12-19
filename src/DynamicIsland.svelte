@@ -14,17 +14,17 @@
     peak: number;
   };
 
+  const initialPinned = (() => {
+    try {
+      return localStorage.getItem("sela.notchPinned") === "1";
+    } catch {
+      return false;
+    }
+  })();
+
   let pbState = $state<PlaybackState | null>(null);
-  let pinned = $state(
-    (() => {
-      try {
-        return localStorage.getItem("sela.notchPinned") === "1";
-      } catch {
-        return false;
-      }
-    })(),
-  );
-  let expanded = $state(pinned);
+  let pinned = $state(initialPinned);
+  let expanded = $state(initialPinned);
   let seekDrag = $state<number | null>(null);
   let smoothPos = $state(0);
   let wave = $state<[number, number, number, number]>([0.25, 0.45, 0.35, 0.2]);
@@ -77,6 +77,17 @@
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   }
 
+  function collapseNow() {
+    clearTimeout(collapseTimer);
+    clearTimeout(shrinkWinTimer);
+    expanded = false;
+    shrinkWinTimer = window.setTimeout(() => {
+      if (!expanded && !pinned) {
+        void invoke("set_island_expanded", { expanded: false }).catch(() => {});
+      }
+    }, 350);
+  }
+
   function togglePinned(e: MouseEvent) {
     e.stopPropagation();
     const next = !pinned;
@@ -91,6 +102,8 @@
       clearTimeout(collapseTimer);
       clearTimeout(shrinkWinTimer);
       expanded = true;
+    } else {
+      collapseNow();
     }
   }
 
@@ -98,13 +111,8 @@
     clearTimeout(collapseTimer);
     clearTimeout(shrinkWinTimer);
     if (expanded) return;
-    void invoke("set_island_expanded", { expanded: true })
-      .catch(() => {})
-      .finally(() => {
-        requestAnimationFrame(() => {
-          expanded = true;
-        });
-      });
+    void invoke("set_island_expanded", { expanded: true }).catch(() => {});
+    expanded = true;
   }
 
   function scheduleCollapse() {
@@ -112,14 +120,8 @@
     if (dragging || pinned) return;
     collapseTimer = window.setTimeout(() => {
       if (dragging || pinned) return;
-      expanded = false;
-      clearTimeout(shrinkWinTimer);
-      shrinkWinTimer = window.setTimeout(() => {
-        if (!expanded && !pinned) {
-          void invoke("set_island_expanded", { expanded: false }).catch(() => {});
-        }
-      }, 360);
-    }, 220);
+      collapseNow();
+    }, 200);
   }
 
   async function togglePlay(e: MouseEvent) {
@@ -156,11 +158,27 @@
     await invoke("dismiss_island").catch(() => {});
   }
 
-  // Smooth 60fps clock interpolation while playing
+  function handleCompactClick(e: MouseEvent) {
+    e.stopPropagation();
+    if (!expanded) {
+      expandIsland();
+    } else {
+      void restoreMain(e);
+    }
+  }
+
+  function handleCompactDblClick(e: MouseEvent) {
+    e.stopPropagation();
+    void restoreMain(e);
+  }
+
+  let pageVisible = $state(!document.hidden);
+
+  // Smooth 60fps clock interpolation ONLY when expanded, playing, and visible
   $effect(() => {
     const base = pbState?.position ?? 0;
     smoothPos = base;
-    if (paused) return;
+    if (paused || !expanded || !pageVisible) return;
     const anchor = performance.now();
     let raf = 0;
     const tick = () => {
@@ -178,7 +196,14 @@
     let alive = true;
     let phase = 0;
 
+    const onVisibility = () => {
+      pageVisible = !document.hidden;
+      if (pageVisible) pollState();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
     const pollState = () => {
+      if (document.hidden) return;
       void invoke<PlaybackState>("playback_state")
         .then((next) => {
           if (alive) pbState = next;
@@ -186,15 +211,15 @@
         .catch(() => {});
     };
     pollState();
-    const stateTimer = window.setInterval(pollState, 500);
+    const stateTimer = window.setInterval(pollState, 650);
     const clockTimer = window.setInterval(() => {
-      if (alive) now = new Date();
+      if (alive && !document.hidden) now = new Date();
     }, 15000);
 
     const vizTimer = window.setInterval(() => {
-      if (!alive) return;
+      if (!alive || document.hidden) return;
       if (paused) {
-        wave = [0.22, 0.28, 0.28, 0.22];
+        if (wave[0] !== 0.22) wave = [0.22, 0.28, 0.28, 0.22];
         return;
       }
       phase += 0.55;
@@ -212,7 +237,7 @@
           ];
         })
         .catch(() => {});
-    }, 75);
+    }, 95);
 
     const onBlur = () => {
       if (!dragging && !pinned) scheduleCollapse();
@@ -221,7 +246,11 @@
       if (ev.key === "sela.notchPinned") {
         const next = ev.newValue === "1";
         pinned = next;
-        expanded = next;
+        if (next) {
+          expandIsland();
+        } else {
+          collapseNow();
+        }
       }
     };
     if (pinned) {
@@ -237,6 +266,7 @@
       clearInterval(stateTimer);
       clearInterval(clockTimer);
       clearInterval(vizTimer);
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("storage", onStorage);
     };
@@ -244,47 +274,52 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div
-  class="notch-host"
-  onmouseenter={expandIsland}
-  onmouseleave={scheduleCollapse}
->
-  <div class={`notch-wrap ${expanded ? "is-expanded" : "is-compact"} ${paused ? "is-paused" : "is-playing"}`}>
+<div class="notch-host">
+  <div
+    class={`notch-wrap ${expanded ? "is-expanded" : "is-compact"} ${paused ? "is-paused" : "is-playing"}`}
+    onmouseenter={expandIsland}
+    onmouseleave={scheduleCollapse}
+  >
     <!-- Left concave corner ear (blends seamlessly into top screen bezel) -->
     <svg class="notch-ear notch-ear-left" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
       <path d="M16 0H0C8.83656 0 16 7.16344 16 16V0Z" fill="#000000" />
     </svg>
 
     <div class="notch-shell">
-      {#if !expanded}
-        <!-- Compact Flush Top-Edge Notch -->
-        <button
-          type="button"
-          class="notch-compact-btn"
-          onclick={(e) => void restoreMain(e)}
-          aria-label="Buka Sela"
-        >
-          <span class="notch-mini-art">
-            {#if artwork}
-              <img src={artwork} alt="" draggable="false" />
-            {:else}
-              <SelaIcon size={16} />
-            {/if}
-          </span>
+      <!-- Compact Flush Top-Edge Notch (stays mounted for zero-glitch crossfade) -->
+      <button
+        type="button"
+        class={`notch-compact-btn ${expanded ? "is-hidden" : "is-shown"}`}
+        tabindex={expanded ? -1 : 0}
+        aria-hidden={expanded}
+        onclick={handleCompactClick}
+        ondblclick={handleCompactDblClick}
+        aria-label="Perluas Dynamic Island atau klik ganda untuk buka Sela"
+      >
+        <span class="notch-mini-art">
+          {#if artwork}
+            <img src={artwork} alt="" draggable="false" />
+          {:else}
+            <SelaIcon size={16} />
+          {/if}
+        </span>
 
-          <span class="notch-mini-title">
-            {track?.title ?? "Sela"}
-          </span>
+        <span class="notch-mini-title">
+          {track?.title ?? "Sela"}
+        </span>
 
-          <span class="notch-wave" aria-hidden="true">
-            {#each wave as h, idx (idx)}
-              <i style={`--w: ${(h * 100).toFixed(0)}%`}></i>
-            {/each}
-          </span>
-        </button>
-      {:else}
-        <!-- Expanded macOS Nook-style Horizontal Notch -->
-        <div class="notch-expanded">
+        <span class="notch-wave" aria-hidden="true">
+          {#each wave as h, idx (idx)}
+            <i style={`--w: ${(h * 100).toFixed(0)}%`}></i>
+          {/each}
+        </span>
+      </button>
+
+      <!-- Expanded macOS Nook-style Horizontal Notch -->
+      <div
+        class={`notch-expanded ${expanded ? "is-shown" : "is-hidden"}`}
+        aria-hidden={!expanded}
+      >
           <!-- Top Mini Bar -->
           <div class="notch-topbar">
             <div class="notch-tabs">
@@ -454,8 +489,7 @@
               <span>Buka</span>
             </button>
           </div>
-        </div>
-      {/if}
+      </div>
     </div>
 
     <!-- Right concave corner ear (blends seamlessly into top screen bezel) -->
@@ -479,6 +513,12 @@
     -webkit-user-select: none;
   }
 
+  :global(body.island-mode)::before,
+  :global(body.island-mode)::after {
+    display: none !important;
+    content: none !important;
+  }
+
   .notch-host {
     width: 100%;
     height: 100%;
@@ -487,12 +527,14 @@
     justify-content: center;
     padding: 0;
     background: transparent;
+    pointer-events: none;
   }
 
   .notch-wrap {
     display: flex;
     align-items: flex-start;
     justify-content: center;
+    pointer-events: auto;
   }
 
   .notch-ear {
@@ -502,15 +544,21 @@
   }
 
   .notch-shell {
+    position: relative;
     background: #000000;
     color: #ffffff;
     box-shadow: none;
     overflow: hidden;
-    will-change: width, height, border-radius;
+    will-change: width, height, border-radius, transform;
     transition:
-      width 360ms cubic-bezier(0.32, 0.72, 0, 1),
-      height 360ms cubic-bezier(0.32, 0.72, 0, 1),
-      border-radius 360ms cubic-bezier(0.32, 0.72, 0, 1);
+      width 300ms cubic-bezier(0.22, 1, 0.36, 1),
+      height 300ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-radius 300ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .notch-wrap.is-compact:active .notch-shell {
+    transform: scale(0.97);
   }
 
   .notch-wrap.is-compact .notch-shell {
@@ -527,8 +575,11 @@
 
   /* Compact Flush Notch */
   .notch-compact-btn {
-    width: 100%;
-    height: 100%;
+    position: absolute;
+    inset: 0;
+    width: 288px;
+    height: 42px;
+    margin: 0 auto;
     padding: 0 16px 2px 12px;
     border: 0;
     background: transparent;
@@ -539,7 +590,20 @@
     gap: 10px;
     cursor: pointer;
     min-height: 0;
-    animation: notch-fade 240ms cubic-bezier(0.32, 0.72, 0, 1) both;
+    transition: opacity 180ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .notch-compact-btn.is-hidden {
+    opacity: 0;
+    pointer-events: none;
+    transform: scale(0.94);
+  }
+
+  .notch-compact-btn.is-shown {
+    opacity: 1;
+    pointer-events: auto;
+    transform: scale(1);
+    transition-delay: 80ms;
   }
 
   .notch-mini-art {
@@ -598,26 +662,30 @@
 
   /* Expanded Nook-Style Horizontal Notch */
   .notch-expanded {
-    width: 100%;
-    height: 100%;
+    position: absolute;
+    inset: 0;
+    width: 560px;
+    height: 170px;
     padding: 10px 18px 16px;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
     gap: 10px;
-    animation: notch-fade 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+    transition: opacity 160ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  @keyframes notch-fade {
-    from {
-      opacity: 0;
-      transform: translateY(-4px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
+  .notch-expanded.is-hidden {
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(-6px) scale(0.96);
+  }
+
+  .notch-expanded.is-shown {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0) scale(1);
+    transition-delay: 70ms;
   }
 
   .notch-topbar {

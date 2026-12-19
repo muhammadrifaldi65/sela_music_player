@@ -4,6 +4,7 @@
   import { t, errorText } from "./i18n.svelte";
   import { playback, platform } from "./playback.svelte";
   import { settingsStore } from "./settings.svelte";
+  import { syncAdaptiveAccentNow } from "./adaptiveAccent.svelte";
   import { showToast } from "./toast.svelte";
   import { shouldShowWhatsNew } from "./whatsNew";
   import {
@@ -30,6 +31,7 @@
   import EqualizerDialog from "./EqualizerDialog.svelte";
   import SleepTimerDialog from "./SleepTimerDialog.svelte";
   import SyncDialog from "./SyncDialog.svelte";
+  import TogetherDialog from "./TogetherDialog.svelte";
   import ShortcutsDialog from "./ShortcutsDialog.svelte";
   import WhatsNewDialog from "./WhatsNewDialog.svelte";
   import UpdateDialog from "./UpdateDialog.svelte";
@@ -43,6 +45,9 @@
   import CommandPalette from "./CommandPalette.svelte";
   import DriveMode from "./DriveMode.svelte";
   import MiniPlayer from "./MiniPlayer.svelte";
+  import MobileDynamicIsland from "./MobileDynamicIsland.svelte";
+  import ConfirmDialog from "./ConfirmDialog.svelte";
+  import { askConfirm, closeConfirm, confirmState } from "./confirmStore.svelte";
 
   type Playlist = {
     id: number;
@@ -55,6 +60,7 @@
   let eqOpen = $state(false);
   let sleepOpen = $state(false);
   let syncOpen = $state(false);
+  let togetherOpen = $state(false);
   let shortcutsOpen = $state(false);
   let whatsNewOpen = $state(shouldShowWhatsNew());
   let availableUpdate = $state<UpdateCheckResult | null>(null);
@@ -91,6 +97,14 @@
   const ambientTrackId = $derived(
     playback.current?.track.id ?? playback.state?.track?.id ?? null,
   );
+  $effect(() => {
+    const _id = ambientTrackId;
+    const _enabled = Boolean(settingsStore.value?.appearance.adaptiveAccent);
+    const _baseAccent = settingsStore.value?.appearance.accent;
+    if (_enabled && _id) {
+      syncAdaptiveAccentNow();
+    }
+  });
   const ambientStyle = $derived(
     settingsStore.value?.appearance.ambientGlow &&
       ambientTrackId &&
@@ -170,6 +184,7 @@
       page = "library";
     };
     const openSleep = () => (sleepOpen = true);
+    const openSettings = () => (settingsOpen = true);
     const openSync = () => (syncOpen = true);
     const openShortcuts = () => (shortcutsOpen = true);
     const openWhatsNew = () => (whatsNewOpen = true);
@@ -212,6 +227,7 @@
 
     window.addEventListener("open-playlist", openPl);
     window.addEventListener("open-sleep-timer", openSleep);
+    window.addEventListener("open-settings-dialog", openSettings);
     window.addEventListener("open-sync-dialog", openSync);
     window.addEventListener("open-shortcuts-dialog", openShortcuts);
     window.addEventListener("open-whats-new", openWhatsNew);
@@ -236,12 +252,18 @@
 
     const win = window as Window & { __selaHandleBack?: () => boolean };
     win.__selaHandleBack = () => {
+      if (confirmState.open) { closeConfirm(false); return true; }
+      if (document.querySelector(".m-island-backdrop")) {
+        window.dispatchEvent(new Event("close-mobile-island"));
+        return true;
+      }
       if (fullscreenLyricsOpen) { fullscreenLyricsOpen = false; return true; }
       if (driveOpen) { driveOpen = false; return true; }
       if (paletteOpen) { paletteOpen = false; return true; }
       if (availableUpdate) { availableUpdate = null; return true; }
       if (whatsNewOpen) { whatsNewOpen = false; return true; }
       if (shortcutsOpen) { shortcutsOpen = false; return true; }
+      if (togetherOpen) { togetherOpen = false; return true; }
       if (syncOpen) { syncOpen = false; return true; }
       if (sleepOpen) { sleepOpen = false; return true; }
       if (importOpen) { importOpen = false; return true; }
@@ -287,6 +309,7 @@
       window.removeEventListener("toggle-queue", toggleQueue);
       window.removeEventListener("open-playlist", openPl);
       window.removeEventListener("open-sleep-timer", openSleep);
+      window.removeEventListener("open-settings-dialog", openSettings);
       window.removeEventListener("open-sync-dialog", openSync);
       window.removeEventListener("open-shortcuts-dialog", openShortcuts);
       window.removeEventListener("open-whats-new", openWhatsNew);
@@ -334,7 +357,13 @@
   }
 
   async function remove(playlist: Playlist) {
-    if (!confirm(t("Hapus playlist “{name}”?", { name: playlist.name }))) return;
+    const ok = await askConfirm({
+      title: t("Hapus playlist"),
+      message: t("Hapus playlist “{name}”?", { name: playlist.name }),
+      confirmLabel: t("Hapus"),
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await invoke("delete_playlist", { id: playlist.id });
       await refresh();
@@ -415,7 +444,7 @@
       </button>
 
       <p class="nav-section-label">{t("Navigasi")}</p>
-      <nav aria-label={t("Navigasi")}>
+      <nav class="primary-nav" aria-label={t("Navigasi")}>
         {#each navItems as [id, label] (id)}
           <button
             title={t(label)}
@@ -902,9 +931,13 @@
     onOpenEqualizer={isDesktop ? () => (eqOpen = true) : undefined}
     onOpenKaraoke={isDesktop ? () => (karaokeOpen = true) : undefined}
     onOpenSleepTimer={() => (sleepOpen = true)}
+    onOpenTogether={isDesktop ? () => (togetherOpen = true) : undefined}
     onToggleMiniPlayer={isDesktop ? () => void toggleMiniPlayer(true) : undefined}
   />
 
+  {#if !isDesktop}
+    <MobileDynamicIsland hidden={fullscreenLyricsOpen || driveOpen} />
+  {/if}
   {#if isDesktop}
     <KaraokeView open={karaokeOpen} onClose={() => (karaokeOpen = false)} />
   {/if}
@@ -931,6 +964,9 @@
   {/if}
   <SleepTimerDialog open={sleepOpen} onClose={() => (sleepOpen = false)} />
   <SyncDialog open={syncOpen} onClose={() => (syncOpen = false)} />
+  {#if isDesktop}
+    <TogetherDialog open={togetherOpen} onClose={() => (togetherOpen = false)} />
+  {/if}
   <ShortcutsDialog
     open={shortcutsOpen}
     onClose={() => (shortcutsOpen = false)}
@@ -942,6 +978,7 @@
     onClose={() => (availableUpdate = null)}
   />
   <ToastHost />
+  <ConfirmDialog />
   {#if importOpen}
     <ImportPlaylistDialog
       onClose={() => (importOpen = false)}

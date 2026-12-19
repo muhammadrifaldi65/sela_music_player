@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { errorText, t } from "./i18n.svelte";
-  import { setCrossfadeSecs } from "./crossfade.svelte";
+  import { setAutoMix, setCrossfadeSecs } from "./crossfade.svelte";
   import { dragScroll } from "./dragScroll";
   import type { AudioEffects } from "./audioFxTypes";
 
@@ -41,6 +41,7 @@
       label: "Normal",
       apply: (base) => ({
         ...base,
+        wasapiExclusive: false,
         enabled: false,
         preset: "flat",
         bands: [0, 0, 0, 0, 0, 0],
@@ -56,6 +57,7 @@
       apply: (base) => ({
         ...base,
         directAudio: false,
+        wasapiExclusive: false,
         enabled: true,
         preset: "slowed_reverb",
         bands: [3.5, 2.0, 0, -1.0, -1.5, -2.0],
@@ -71,6 +73,7 @@
       apply: (base) => ({
         ...base,
         directAudio: false,
+        wasapiExclusive: false,
         enabled: true,
         preset: "nightcore",
         bands: [2.5, 1.0, 0.5, 2.0, 3.0, 3.5],
@@ -86,6 +89,7 @@
       apply: (base) => ({
         ...base,
         directAudio: false,
+        wasapiExclusive: false,
         enabled: true,
         preset: "studio",
         bands: [1.5, 0.5, 0.5, 1.5, 2.0, 2.5],
@@ -133,6 +137,7 @@
       });
       fx = saved;
       setCrossfadeSecs(saved.crossfadeSecs ?? 0);
+      setAutoMix(Boolean(saved.automix));
       notice = t("Efek audio diterapkan.");
     } catch (e) {
       error = errorText(e);
@@ -225,6 +230,7 @@
               ...fx!,
               studioClarity: on,
               directAudio: on ? false : fx!.directAudio,
+              wasapiExclusive: on ? false : fx!.wasapiExclusive,
             });
           }}
         />
@@ -247,6 +253,31 @@
             void apply({
               ...fx!,
               directAudio: on,
+              studioClarity: on ? false : fx!.studioClarity,
+              wasapiExclusive: on ? fx!.wasapiExclusive : false,
+            });
+          }}
+        />
+      </label>
+
+      <label class="settings-row">
+        <span>
+          <strong>{t("WASAPI Exclusive (Bit-Perfect DAC)")}</strong>
+          <small>
+            {t(
+              "Kirim audio Lossless langsung ke DAC/headphone tanpa Windows Mixer. Otomatis mundur ke mode Shared saat panggilan suara/Discord aktif agar audio voice tidak berpindah ke speaker.",
+            )}
+          </small>
+        </span>
+        <input
+          type="checkbox"
+          checked={Boolean(fx.wasapiExclusive)}
+          onchange={(e) => {
+            const on = e.currentTarget.checked;
+            void apply({
+              ...fx!,
+              wasapiExclusive: on,
+              directAudio: on ? true : fx!.directAudio,
               studioClarity: on ? false : fx!.studioClarity,
             });
           }}
@@ -399,12 +430,34 @@
         </div>
       </div>
 
+      <label class="settings-row">
+        <span>
+          <strong>{t("AutoMix (Transisi Pintar)")}</strong>
+          <small>
+            {t(
+              "Gunakan kurva equal-power (S-curve) halus otomatis saat pergantian lagu agar transisi terasa mulus seperti DJ.",
+            )}
+          </small>
+        </span>
+        <input
+          type="checkbox"
+          checked={Boolean(fx.automix)}
+          onchange={(e) =>
+            void apply({
+              ...fx!,
+              automix: e.currentTarget.checked,
+            })}
+        />
+      </label>
+
       <div class="eq-section">
         <div class="eq-section-head">
           <strong>{t("Crossfade antar lagu")}</strong>
           <span class="eq-value-pill">
             {(fx.crossfadeSecs ?? 0) === 0
-              ? t("Mati")
+              ? fx.automix
+                ? t("Otomatis")
+                : t("Mati")
               : `${fx.crossfadeSecs ?? 0}s`}
           </span>
         </div>
@@ -412,10 +465,10 @@
           aria-label={t("Crossfade antar lagu")}
           type="range"
           min="0"
-          max="10"
+          max="12"
           step="1"
           value={fx.crossfadeSecs ?? 0}
-          style={`--range-progress: ${((fx.crossfadeSecs ?? 0) / 10) * 100}%`}
+          style={`--range-progress: ${((fx.crossfadeSecs ?? 0) / 12) * 100}%`}
           oninput={(e) =>
             void apply({
               ...fx!,
@@ -516,6 +569,8 @@
               crossfadeSecs: 0,
               audioQuality: "highest",
               directAudio: false,
+              wasapiExclusive: false,
+              automix: false,
               vocalRemover: false,
               pitchSemitones: 0,
               studioClarity: false,

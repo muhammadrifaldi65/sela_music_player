@@ -68,6 +68,21 @@ pub fn init(app: &AppHandle) {
     }
 }
 
+/// Returns `true` on Windows when another application (such as Discord, Teams, Zoom,
+/// or in-game voice chat) has an active microphone/voice capture session.
+/// Used to prevent WASAPI Exclusive mode from locking the headset endpoint and forcing
+/// voice chat output onto fallback speakers.
+pub fn is_voice_capture_active() -> bool {
+    #[cfg(windows)]
+    {
+        voice_guard::is_capture_active()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 /// Refresh sleep-inhibit state when settings change.
 pub fn refresh_inhibit_from_settings(app: &AppHandle, playing: bool) {
     let allow_inhibit = app
@@ -207,28 +222,31 @@ mod taskbar {
         _id: usize,
         _data: usize,
     ) -> LRESULT {
-        let created = BUTTON_CREATED.load(Ordering::Relaxed);
-        if created != 0 && umsg == created {
-            attach();
-        } else if umsg == WM_COMMAND && ((wparam.0 >> 16) as u32 & 0xffff) == THBN_CLICKED {
-            let action = match (wparam.0 & 0xffff) as u32 {
-                ID_PREV => Some(2usize),
-                ID_PLAY_PAUSE => Some(0usize),
-                ID_NEXT => Some(1usize),
-                _ => None,
-            };
-            if let Some(action) = action {
-                let app = BAR.with(|b| b.borrow().as_ref().map(|bar| bar.app.clone()));
-                if let Some(app) = app {
-                    // Dispatch off the Win32 subclass proc so it never stalls the message loop.
-                    tauri::async_runtime::spawn_blocking(move || {
-                        crate::desktop::hotkey(&app, action);
-                    });
+        std::panic::catch_unwind(|| {
+            let created = BUTTON_CREATED.load(Ordering::Relaxed);
+            if created != 0 && umsg == created {
+                attach();
+            } else if umsg == WM_COMMAND && ((wparam.0 >> 16) as u32 & 0xffff) == THBN_CLICKED {
+                let action = match (wparam.0 & 0xffff) as u32 {
+                    ID_PREV => Some(2usize),
+                    ID_PLAY_PAUSE => Some(0usize),
+                    ID_NEXT => Some(1usize),
+                    _ => None,
+                };
+                if let Some(action) = action {
+                    let app = BAR.with(|b| b.borrow().as_ref().map(|bar| bar.app.clone()));
+                    if let Some(app) = app {
+                        // Dispatch off the Win32 subclass proc so it never stalls the message loop.
+                        tauri::async_runtime::spawn_blocking(move || {
+                            crate::desktop::hotkey(&app, action);
+                        });
+                    }
+                    return LRESULT(0);
                 }
-                return LRESULT(0);
             }
-        }
-        unsafe { DefSubclassProc(hwnd, umsg, wparam, lparam) }
+            unsafe { DefSubclassProc(hwnd, umsg, wparam, lparam) }
+        })
+        .unwrap_or(LRESULT(0))
     }
 
     fn buttons(icons: &[HICON; 4], playing: bool) -> [THUMBBUTTON; 3] {
@@ -493,6 +511,53 @@ mod autopause {
                     quiet_since = None;
                 }
             }
+        }
+    }
+}
+
+#[cfg(windows)]
+mod voice_guard {
+    use windows::Win32::Media::Audio::{
+        eCapture, eCommunications, eConsole, AudioSessionStateActive, IAudioSessionManager2,
+        IMMDeviceEnumerator, MMDeviceEnumerator,
+    };
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED,
+    };
+
+    pub fn is_capture_active() -> bool {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let Ok(enumerator): windows::core::Result<IMMDeviceEnumerator> =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+            else {
+                return false;
+            };
+            for role in [eCommunications, eConsole] {
+                let Ok(device) = enumerator.GetDefaultAudioEndpoint(eCapture, role) else {
+                    continue;
+                };
+                let Ok(mgr): windows::core::Result<IAudioSessionManager2> =
+                    device.Activate(CLSCTX_ALL, None)
+                else {
+                    continue;
+                };
+                let Ok(sessions) = mgr.GetSessionEnumerator() else {
+                    continue;
+                };
+                let count = sessions.GetCount().unwrap_or(0);
+                for idx in 0..count {
+                    let Ok(ctrl) = sessions.GetSession(idx) else {
+                        continue;
+                    };
+                    if let Ok(state) = ctrl.GetState() {
+                        if state == AudioSessionStateActive {
+                            return true;
+                        }
+                    }
+                }
+            }
+            false
         }
     }
 }

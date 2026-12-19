@@ -1,7 +1,7 @@
 use crate::{
     audio_fx, discord, extractor,
     library::{Entry, Track},
-    offline, player, queue, smtc, video_surface, youtube, Store,
+    offline, player, queue, smtc, sources, video_surface, youtube, Store,
 };
 use std::{
     sync::Mutex,
@@ -13,6 +13,21 @@ use tauri::Manager;
 struct Source {
     video: String,
     audio: Option<String>,
+    user_agent: Option<String>,
+    manifest: Option<String>,
+    headers: Vec<(String, String)>,
+}
+
+impl Source {
+    fn simple(video: String) -> Self {
+        Self {
+            video,
+            audio: None,
+            user_agent: None,
+            manifest: None,
+            headers: Vec::new(),
+        }
+    }
 }
 struct Prepared {
     id: String,
@@ -47,6 +62,7 @@ struct Playback {
     history_revision: u64,
     listening_session: u64,
     audio_info: Option<serde_json::Value>,
+    pending_seek: Option<f64>,
 }
 impl Default for Playback {
     fn default() -> Self {
@@ -77,6 +93,7 @@ impl Default for Playback {
             history_revision: 0,
             listening_session: 0,
             audio_info: None,
+            pending_seek: None,
         }
     }
 }
@@ -114,8 +131,209 @@ fn valid_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
+static STREAM_CACHE: std::sync::LazyLock<
+    Mutex<std::collections::HashMap<(String, String, String), (Instant, Source, serde_json::Value)>>,
+> = std::sync::LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+
+static INNERTUBE_FAILED: std::sync::LazyLock<Mutex<std::collections::HashMap<String, Instant>>> =
+    std::sync::LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+
+static INNERTUBE_VISITOR: std::sync::LazyLock<Mutex<Option<String>>> =
+    std::sync::LazyLock::new(|| Mutex::new(None));
+
+/// YouTube refuses the anonymous player call without a visitor identity; one per process is enough.
+async fn innertube_visitor() -> Option<String> {
+    if let Ok(cache) = INNERTUBE_VISITOR.lock() {
+        if let Some(visitor) = cache.as_ref() {
+            return Some(visitor.clone());
+        }
+    }
+    let visitor = crate::http_client()
+        .post("https://youtubei.googleapis.com/youtubei/v1/visitor_id?prettyPrint=false")
+        .json(&serde_json::json!({
+            "context": { "client": { "clientName": "WEB", "clientVersion": "2.20241202.00.00", "hl": "en", "gl": "US" } }
+        }))
+        .timeout(Duration::from_secs(3))
+        .send()
+        .await
+        .ok()?
+        .json::<serde_json::Value>()
+        .await
+        .ok()?
+        .pointer("/responseContext/visitorData")?
+        .as_str()?
+        .to_string();
+    if let Ok(mut cache) = INNERTUBE_VISITOR.lock() {
+        *cache = Some(visitor.clone());
+    }
+    Some(visitor)
+}
+
+fn cache_evict_stream(id: &str) {
+    if let Ok(mut map) = STREAM_CACHE.lock() {
+        map.retain(|(k_id, _, _), _| k_id != id);
+    }
+}
+
+fn mark_innertube_failed(id: &str) {
+    if let Ok(mut map) = INNERTUBE_FAILED.lock() {
+        map.insert(id.to_string(), Instant::now());
+        if map.len() > 128 {
+            map.retain(|_, at| at.elapsed() < Duration::from_secs(15 * 60));
+        }
+    }
+}
+
+fn is_innertube_failed(id: &str) -> bool {
+    if let Ok(mut map) = INNERTUBE_FAILED.lock() {
+        if let Some(at) = map.get(id) {
+            if at.elapsed() < Duration::from_secs(15 * 60) {
+                return true;
+            }
+            map.remove(id);
+        }
+    }
+    false
+}
+
+fn cache_get_stream(id: &str, mode: &str, quality: &str) -> Option<(Source, serde_json::Value)> {
+    let mut map = STREAM_CACHE.lock().ok()?;
+    let key = (id.to_string(), mode.to_string(), quality.to_string());
+    if let Some((at, src, info)) = map.get(&key) {
+        if at.elapsed() < Duration::from_secs(15 * 60) {
+            return Some((src.clone(), info.clone()));
+        }
+        map.remove(&key);
+    }
+    None
+}
+
+fn cache_put_stream(id: &str, mode: &str, quality: &str, src: &Source, info: &serde_json::Value) {
+    if let Ok(mut map) = STREAM_CACHE.lock() {
+        if map.len() >= 64 {
+            map.retain(|_, (at, _, _)| at.elapsed() < Duration::from_secs(15 * 60));
+            if map.len() >= 64 {
+                if let Some(oldest_key) = map
+                    .iter()
+                    .min_by_key(|(_, (at, _, _))| *at)
+                    .map(|(k, _)| k.clone())
+                {
+                    map.remove(&oldest_key);
+                }
+            }
+        }
+        map.insert(
+            (id.to_string(), mode.to_string(), quality.to_string()),
+            (Instant::now(), src.clone(), info.clone()),
+        );
+    }
+}
+
+async fn search_ytm_fast(query: &str) -> Option<serde_json::Value> {
+    let q = query.trim();
+    if q.is_empty() || q.len() > 200 {
+        return None;
+    }
+    let body = serde_json::json!({
+        "context": {
+            "client": {
+                "clientName": "WEB_REMIX",
+                "clientVersion": "1.20260401.01.00",
+                "hl": "en",
+                "gl": "ID"
+            }
+        },
+        "query": q
+    });
+    let val: serde_json::Value = crate::http_client()
+        .post("https://music.youtube.com/youtubei/v1/search?prettyPrint=false")
+        .header("Origin", "https://music.youtube.com")
+        .header("Referer", "https://music.youtube.com/")
+        .json(&body)
+        .timeout(Duration::from_secs(5))
+        .send()
+        .await
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    let mut entries: Vec<serde_json::Value> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    fn collect_renderers(
+        v: &serde_json::Value,
+        entries: &mut Vec<serde_json::Value>,
+        seen: &mut std::collections::HashSet<String>,
+    ) {
+        if entries.len() >= 20 {
+            return;
+        }
+        match v {
+            serde_json::Value::Object(map) => {
+                if let Some(item) = map.get("musicResponsiveListItemRenderer") {
+                    let vid = item
+                        .pointer("/playlistItemData/videoId")
+                        .or_else(|| item.pointer("/overlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint/watchEndpoint/videoId"))
+                        .and_then(|x| x.as_str());
+                    if let Some(id) = vid.filter(|s| valid_id(s)) {
+                        if seen.insert(id.to_string()) {
+                            let title = item
+                                .pointer("/flexColumns/0/musicResponsiveListItemFlexColumnRenderer/text/runs/0/text")
+                                .and_then(|x| x.as_str())
+                                .unwrap_or("")
+                                .trim();
+                            let channel = item
+                                .pointer("/flexColumns/1/musicResponsiveListItemFlexColumnRenderer/text/runs")
+                                .and_then(|x| x.as_array())
+                                .and_then(|runs| {
+                                    runs.iter()
+                                        .filter_map(|r| r["text"].as_str())
+                                        .find(|t| {
+                                            let tr = t.trim();
+                                            !tr.is_empty()
+                                                && tr != "•"
+                                                && tr != "·"
+                                                && !matches!(
+                                                    tr.to_lowercase().as_str(),
+                                                    "song" | "video" | "lagu" | "single" | "album"
+                                                )
+                                                && !tr.contains(':')
+                                        })
+                                })
+                                .map(str::trim);
+                            if !title.is_empty() {
+                                entries.push(serde_json::json!({
+                                    "id": id,
+                                    "title": title,
+                                    "channel": channel,
+                                }));
+                            }
+                        }
+                    }
+                }
+                for child in map.values() {
+                    collect_renderers(child, entries, seen);
+                }
+            }
+            serde_json::Value::Array(arr) => {
+                for child in arr {
+                    collect_renderers(child, entries, seen);
+                }
+            }
+            _ => {}
+        }
+    }
+    collect_renderers(&val, &mut entries, &mut seen);
+    if entries.is_empty() {
+        return None;
+    }
+    Some(serde_json::json!({ "entries": entries }))
+}
+
 #[tauri::command]
 pub async fn search(query: String, app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    if let Some(fast) = search_ytm_fast(&query).await {
+        return Ok(fast);
+    }
     let argument = youtube::search_argument(&query)?;
     let executable = app
         .path()
@@ -142,27 +360,233 @@ pub async fn search(query: String, app: tauri::AppHandle) -> Result<serde_json::
     let output = extractor::run(&mut command, 4 * 1024 * 1024, 40).await?;
     serde_json::from_slice(&output).map_err(|_| "Respons YouTube tidak valid".into())
 }
-async fn extract(app: &tauri::AppHandle, id: &str, mode: &str) -> Result<Source, String> {
-    if mode != "video" {
-        if let Some(store) = app.try_state::<Store>() {
-            if let Ok(db) = store.0.lock() {
-                if let Some(path) = offline::local_path(&db, id) {
-                    return Ok(Source {
-                        video: path.to_string_lossy().into(),
-                        audio: None,
-                    });
-                }
+
+struct InnertubeClient {
+    name: &'static str,
+    version: &'static str,
+    client_id: &'static str,
+    user_agent: &'static str,
+    device_make: &'static str,
+    device_model: &'static str,
+    os_name: &'static str,
+    os_version: &'static str,
+    android_sdk: Option<u32>,
+}
+
+const FAST_INNERTUBE_CLIENTS: [InnertubeClient; 4] = [
+    // Same first client selected by InnerTubeX on device: direct audio URLs, no watch page or
+    // JavaScript decipher pass. The older clients remain fallbacks for videos VISIONOS refuses.
+    InnertubeClient {
+        name: "VISIONOS",
+        version: "0.1",
+        client_id: "101",
+        user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15",
+        device_make: "Apple",
+        device_model: "RealityDevice14,1",
+        os_name: "VISION_OS",
+        os_version: "1.3",
+        android_sdk: None,
+    },
+    InnertubeClient {
+        name: "ANDROID_VR",
+        version: "1.65.10",
+        client_id: "28",
+        user_agent: "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+        device_make: "Oculus",
+        device_model: "Quest 3",
+        os_name: "Android",
+        os_version: "12L",
+        android_sdk: Some(32),
+    },
+    InnertubeClient {
+        name: "IOS",
+        version: "21.29.1",
+        client_id: "5",
+        user_agent: "com.google.ios.youtube/21.29.1 (iPhone16,2; U; CPU iOS 18_5 like Mac OS X;)",
+        device_make: "Apple",
+        device_model: "iPhone16,2",
+        os_name: "iPhone",
+        os_version: "18.5.0.22F76",
+        android_sdk: None,
+    },
+    InnertubeClient {
+        name: "ANDROID",
+        version: "21.26.364",
+        client_id: "3",
+        user_agent: "com.google.android.youtube/21.26.364 (Linux; U; Android 15; en_US; Pixel 9 Pro; Build/AP4A.250205.002; Cronet/132.0.6834.79) gzip",
+        device_make: "Google",
+        device_model: "Pixel 9 Pro",
+        os_name: "Android",
+        os_version: "15",
+        android_sdk: Some(35),
+    },
+];
+
+async fn extract_yt_innertube_fast(
+    id: &str,
+    audio_quality: &str,
+) -> Option<(Source, serde_json::Value)> {
+    if !valid_id(id) || is_innertube_failed(id) {
+        return None;
+    }
+    let visitor = innertube_visitor().await;
+    for client in FAST_INNERTUBE_CLIENTS.iter() {
+        let mut client_ctx = serde_json::json!({
+            "clientName": client.name,
+            "clientVersion": client.version,
+            "hl": "en",
+            "gl": "US"
+        });
+        if !client.device_make.is_empty() {
+            client_ctx["deviceMake"] = serde_json::json!(client.device_make);
+            client_ctx["deviceModel"] = serde_json::json!(client.device_model);
+            client_ctx["osName"] = serde_json::json!(client.os_name);
+            client_ctx["osVersion"] = serde_json::json!(client.os_version);
+        }
+        if let Some(sdk) = client.android_sdk {
+            client_ctx["androidSdkVersion"] = serde_json::json!(sdk);
+        }
+        if let Some(visitor) = visitor.as_deref() {
+            client_ctx["visitorData"] = serde_json::json!(visitor);
+        }
+        let body = serde_json::json!({
+            "context": { "client": client_ctx },
+            "videoId": id,
+            "contentCheckOk": true,
+            "racyCheckOk": true
+        });
+        let mut request = crate::http_client()
+            .post("https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false")
+            .header("User-Agent", client.user_agent)
+            .header("X-YouTube-Client-Name", client.client_id)
+            .header("X-YouTube-Client-Version", client.version)
+            .header("X-Goog-Api-Format-Version", "2")
+            .json(&body);
+        if let Some(visitor) = visitor.as_deref() {
+            request = request.header("X-Goog-Visitor-Id", visitor);
+        }
+        let resp = request
+            .timeout(Duration::from_secs(4))
+            .send()
+            .await
+            .ok();
+        let Some(resp) = resp else { continue };
+        let Ok(val) = resp.json::<serde_json::Value>().await else { continue };
+        if val["playabilityStatus"]["status"].as_str() != Some("OK") {
+            continue;
+        }
+        let Some(formats) = val["streamingData"]["adaptiveFormats"].as_array() else {
+            continue;
+        };
+        let mut candidates: Vec<(String, String, u32, Option<u32>, bool)> = Vec::new();
+        for f in formats {
+            let mime = f["mimeType"].as_str().unwrap_or("");
+            if !mime.starts_with("audio/") {
+                continue;
             }
+            let Some(url) = f["url"].as_str().map(str::trim) else {
+                continue;
+            };
+            if !url.starts_with("https://") || url.chars().any(char::is_control) {
+                continue;
+            }
+            let bitrate = f["averageBitrate"]
+                .as_u64()
+                .or_else(|| f["bitrate"].as_u64())
+                .unwrap_or(0) as u32;
+            let sample_rate = f["audioSampleRate"]
+                .as_str()
+                .and_then(|s| s.parse::<u32>().ok())
+                .or_else(|| f["audioSampleRate"].as_u64().map(|v| v as u32));
+            let is_opus = mime.to_lowercase().contains("opus");
+            candidates.push((url.to_string(), mime.to_string(), bitrate, sample_rate, is_opus));
+        }
+        if candidates.is_empty() {
+            continue;
+        }
+        let Some(chosen) = (match audio_quality {
+            "saver" => candidates
+                .iter()
+                .filter(|c| c.2 > 0 && c.2 <= 96_000)
+                .max_by_key(|c| c.2)
+                .or_else(|| candidates.iter().min_by_key(|c| c.2)),
+            "standard" => candidates
+                .iter()
+                .filter(|c| c.2 > 0 && c.2 <= 165_000)
+                .max_by_key(|c| (c.4, c.2))
+                .or_else(|| candidates.iter().max_by_key(|c| (c.4, c.2))),
+            _ => candidates.iter().max_by_key(|c| (c.4, c.2)),
+        }) else {
+            continue;
+        };
+        // BitChord strategy: ANDROID_VR googlevideo URLs return HTTP 403 on unbounded GET
+        // (causing libmpv to fail and fall back to 3-4s yt-dlp.exe), but serve bounded
+        // &range=start-end chunks at ~1.8-5 MB/s. Registering with stream_proxy probes +
+        // pre-buffers the first 128 KiB (~8s of Opus) in ONE ~150ms round-trip!
+        let (final_url, final_ua) = if let Some(proxied) =
+            crate::stream_proxy::register_ranged_stream(&chosen.0, client.user_agent, &chosen.1)
+                .await
+        {
+            (proxied, None)
+        } else {
+            let probe_ok = crate::http_client()
+                .get(&chosen.0)
+                .header("User-Agent", client.user_agent)
+                .header("Range", "bytes=0-1")
+                .timeout(Duration::from_secs(2))
+                .send()
+                .await
+                .map(|r| r.status().is_success() || r.status().as_u16() == 206)
+                .unwrap_or(false);
+            if !probe_ok {
+                continue;
+            }
+            (chosen.0.clone(), Some(client.user_agent.to_string()))
+        };
+        let codec = if chosen.4 { "OPUS" } else { "AAC" };
+        let kbps = if chosen.2 > 0 {
+            Some((chosen.2 as f64 / 1000.0).round() as u32)
+        } else {
+            None
+        };
+        let info = serde_json::json!({
+            "codec": codec,
+            "bitrateKbps": kbps,
+            "sampleRate": chosen.3.unwrap_or(48_000),
+            "lossless": false,
+            "sourceId": "builtin_youtube",
+            "sourceName": "YouTube Music",
+            "sourceKind": "youtube",
+            "qualityLabel": match kbps {
+                Some(k) => format!("{codec} · {k} kbps"),
+                None => format!("YouTube Music · {codec}"),
+            },
+        });
+        return Some((
+            Source {
+                video: final_url,
+                audio: None,
+                user_agent: final_ua,
+                manifest: None,
+                headers: Vec::new(),
+            },
+            info,
+        ));
+    }
+    mark_innertube_failed(id);
+    None
+}
+
+async fn extract_yt_only(app: &tauri::AppHandle, id: &str, mode: &str, audio_quality: &str) -> Result<Source, String> {
+    if mode != "video" && valid_id(id) {
+        if let Some((src, _info)) = extract_yt_innertube_fast(id, audio_quality).await {
+            return Ok(src);
         }
     }
-    let audio_quality = app
-        .try_state::<Store>()
-        .and_then(|s| s.0.lock().ok().map(|db| audio_fx::read(&db).audio_quality))
-        .unwrap_or_else(|| "highest".into());
     let format_selector = if mode == "video" {
         "bestvideo[height<=1080][protocol*=m3u8]+bestaudio[protocol*=m3u8]/bestvideo[height<=1080]+bestaudio/best[height<=1080]"
     } else {
-        match audio_quality.as_str() {
+        match audio_quality {
             "saver" => "worstaudio[protocol*=m3u8]/bestaudio[abr<=96]/bestaudio",
             "standard" => "bestaudio[protocol*=m3u8]/bestaudio[abr<=160]/bestaudio",
             _ => "bestaudio[protocol*=m3u8]/bestaudio[acodec*=opus]/bestaudio",
@@ -170,6 +594,11 @@ async fn extract(app: &tauri::AppHandle, id: &str, mode: &str) -> Result<Source,
     };
     let dir = app.path().resource_dir().map_err(|e| e.to_string())?;
     let mut command = tokio::process::Command::new(dir.join("yt-dlp.exe"));
+    let target = if valid_id(id) {
+        format!("https://www.youtube.com/watch?v={id}")
+    } else {
+        id.to_string()
+    };
     command.args([
         "--js-runtimes",
         &format!("node:{}", dir.join("node.exe").display()),
@@ -183,7 +612,7 @@ async fn extract(app: &tauri::AppHandle, id: &str, mode: &str) -> Result<Source,
         "--retries",
         "0",
         "--",
-        &format!("https://www.youtube.com/watch?v={id}"),
+        &target,
     ]);
     command.kill_on_drop(true);
     #[cfg(windows)]
@@ -202,7 +631,291 @@ async fn extract(app: &tauri::AppHandle, id: &str, mode: &str) -> Result<Source,
     Ok(Source {
         video: urls[0].into(),
         audio: urls.get(1).map(|s| (*s).into()),
+        user_agent: None,
+        manifest: None,
+        headers: Vec::new(),
     })
+}
+
+fn set_engine_audio_info(app: &tauri::AppHandle, info: serde_json::Value) {
+    if let Some(managed) = app.try_state::<Mutex<Engine>>() {
+        if let Ok(mut engine) = managed.lock() {
+            engine.state.audio_info = Some(info);
+        }
+    }
+}
+
+async fn extract(app: &tauri::AppHandle, id: &str, mode: &str) -> Result<Source, String> {
+    if id.starts_with("saavn:") {
+        let stream = sources::resolve_saavn_by_id(id)
+            .await
+            .ok_or_else(|| "Gagal memuat stream JioSaavn untuk lagu ini.".to_string())?;
+        set_engine_audio_info(
+            app,
+            serde_json::json!({
+                "codec": stream.codec,
+                "bitrateKbps": stream.kbps,
+                "sampleRate": stream.sample_rate,
+                "bitDepth": stream.bit_depth,
+                "lossless": stream.is_lossless,
+                "sourceId": stream.source_id,
+                "sourceName": stream.source_name,
+                "sourceKind": stream.source_kind,
+                "qualityLabel": stream.quality_label,
+                "artworkUrl": stream.thumbnail,
+            }),
+        );
+        return Ok(Source {
+            video: stream.url,
+            audio: None,
+            user_agent: None,
+            manifest: stream.manifest,
+            headers: stream.headers.into_iter().collect(),
+        });
+    }
+    if id.starts_with("addon:") {
+        let store = app
+            .try_state::<Store>()
+            .ok_or_else(|| "Store tidak tersedia.".to_string())?;
+        let stream = sources::resolve_addon_by_id(&store, id)
+            .await
+            .ok_or_else(|| "Gagal memuat stream dari server addon.".to_string())?;
+        set_engine_audio_info(
+            app,
+            serde_json::json!({
+                "codec": stream.codec,
+                "bitrateKbps": stream.kbps,
+                "sampleRate": stream.sample_rate,
+                "bitDepth": stream.bit_depth,
+                "lossless": stream.is_lossless,
+                "sourceId": stream.source_id,
+                "sourceName": stream.source_name,
+                "sourceKind": stream.source_kind,
+                "qualityLabel": stream.quality_label,
+                "artworkUrl": stream.thumbnail,
+            }),
+        );
+        return Ok(Source {
+            video: stream.url,
+            audio: None,
+            user_agent: None,
+            manifest: stream.manifest,
+            headers: stream.headers.into_iter().collect(),
+        });
+    }
+    if mode != "video" {
+        if let Some(store) = app.try_state::<Store>() {
+            if let Ok(db) = store.0.lock() {
+                if let Some(path) = offline::local_path(&db, id) {
+                    set_engine_audio_info(
+                        app,
+                        serde_json::json!({
+                            "sourceId": "offline",
+                            "sourceName": "Offline Cache",
+                            "sourceKind": "offline",
+                        }),
+                    );
+                    return Ok(Source::simple(path.to_string_lossy().into()));
+                }
+            }
+        }
+    }
+    let audio_quality = app
+        .try_state::<Store>()
+        .and_then(|s| s.0.lock().ok().map(|db| audio_fx::read(&db).audio_quality))
+        .unwrap_or_else(|| "lossless".into());
+
+    // Instant 0ms hit from 15-minute stream cache
+    if let Some((cached_src, cached_info)) = cache_get_stream(id, mode, &audio_quality) {
+        set_engine_audio_info(app, cached_info);
+        return Ok(cached_src);
+    }
+
+    // Lossless-first with minimal loading: for "lossless", "highest", and "high",
+    // check Lossless Addons / Hi-Fi AND pre-buffer YouTube Opus (ANDROID_VR + chunked proxy)
+    // IN PARALLEL from t = 0ms. If Lossless exists, play Lossless immediately; if not,
+    // pre-buffered YouTube Opus starts instantly with zero extra delay!
+    if mode != "video" && matches!(audio_quality.as_str(), "lossless" | "highest" | "high") {
+        let (mut track_meta, active_gen) = app
+            .try_state::<Mutex<Engine>>()
+            .and_then(|m| {
+                m.lock()
+                    .ok()
+                    .map(|e| (e.state.track.clone().filter(|t| t.id == id), e.state.generation))
+            })
+            .unwrap_or((None, 0));
+        if track_meta.is_none() {
+            if let Some(store) = app.try_state::<Store>() {
+                if let Ok(db) = store.0.lock() {
+                    track_meta = db
+                        .query_row(
+                            "SELECT video_id, title, channel FROM queue_entries WHERE video_id = ?1 ORDER BY id DESC LIMIT 1",
+                            [id],
+                            |r| {
+                                Ok(Track {
+                                    id: r.get(0)?,
+                                    title: r.get(1)?,
+                                    channel: r.get(2)?,
+                                })
+                            },
+                        )
+                        .ok();
+                }
+            }
+        }
+
+        // Race YouTube fast Innertube extraction AND Lossless/Hi-Fi upgrade IN PARALLEL!
+        let app_yt = app.clone();
+        let id_yt = id.to_string();
+        let mode_yt = mode.to_string();
+        let q_yt = audio_quality.clone();
+        let yt_task = tokio::spawn(async move {
+            if let Some((src, info)) = extract_yt_innertube_fast(&id_yt, &q_yt).await {
+                return Ok((src, info));
+            }
+            let src = extract_yt_only(&app_yt, &id_yt, &mode_yt, &q_yt).await?;
+            let info = serde_json::json!({
+                "sourceId": "builtin_youtube",
+                "sourceName": "YouTube Music",
+                "sourceKind": "youtube",
+                "lossless": false,
+                "qualityLabel": "Standard · YouTube Music",
+            });
+            Ok::<(Source, serde_json::Value), String>((src, info))
+        });
+
+        if let Some(tr) = track_meta {
+            let tier = if audio_quality == "lossless" || audio_quality == "highest" {
+                "lossless".to_string()
+            } else {
+                "high".to_string()
+            };
+            let app_up = app.clone();
+            let tr_title = tr.title.clone();
+            let tr_artist = tr.channel.clone().unwrap_or_default();
+            let up_task = tokio::spawn(async move {
+                let store = app_up.try_state::<Store>()?;
+                sources::resolve_best_upgrade_core(tr_title, tr_artist, None, tier, &store)
+                    .await
+                    .ok()
+                    .flatten()
+            });
+
+            // Prioritize Lossless/Hi-Fi check first (up to 550ms while YouTube Opus pre-buffers in parallel):
+            // - Lossless/Hi-Fi found <= 550ms -> play immediately!
+            // - No Lossless (None) -> pre-buffered YouTube Opus plays instantly!
+            // - Slow server (> 550ms) -> start pre-buffered Opus immediately & hot-swap to Lossless in background!
+            let mut up_handle = up_task;
+            match tokio::time::timeout(Duration::from_millis(550), &mut up_handle).await {
+                Ok(Ok(Some(upgraded))) => {
+                    yt_task.abort();
+                    let info = serde_json::json!({
+                        "codec": upgraded.codec,
+                        "bitrateKbps": upgraded.kbps,
+                        "sampleRate": upgraded.sample_rate,
+                        "bitDepth": upgraded.bit_depth,
+                        "lossless": upgraded.is_lossless,
+                        "sourceId": upgraded.source_id,
+                        "sourceName": upgraded.source_name,
+                        "sourceKind": upgraded.source_kind,
+                        "qualityLabel": upgraded.quality_label,
+                    });
+                    let src = Source {
+                        video: upgraded.url,
+                        audio: None,
+                        user_agent: None,
+                        manifest: upgraded.manifest,
+                        headers: upgraded.headers.into_iter().collect(),
+                    };
+                    cache_put_stream(id, mode, &audio_quality, &src, &info);
+                    set_engine_audio_info(app, info);
+                    return Ok(src);
+                }
+                Ok(_) => {
+                    // Upgrade returned None quickly — YouTube task already finished in parallel!
+                    let (src, info) = yt_task
+                        .await
+                        .map_err(|e| e.to_string())??;
+                    cache_put_stream(id, mode, &audio_quality, &src, &info);
+                    set_engine_audio_info(app, info);
+                    return Ok(src);
+                }
+                Err(_) => {
+                    // Upgrade is taking >500ms: start YouTube Opus IMMEDIATELY and hot-swap mid-song if Lossless arrives!
+                    let (src, info) = yt_task
+                        .await
+                        .map_err(|e| e.to_string())??;
+                    cache_put_stream(id, mode, &audio_quality, &src, &info);
+                    set_engine_audio_info(app, info);
+
+                    let app_bg = app.clone();
+                    let id_bg = id.to_string();
+                    let mode_bg = mode.to_string();
+                    let q_bg = audio_quality.clone();
+                    tokio::spawn(async move {
+                        if let Ok(Some(upgraded)) = up_handle.await {
+                            let info_up = serde_json::json!({
+                                "codec": upgraded.codec,
+                                "bitrateKbps": upgraded.kbps,
+                                "sampleRate": upgraded.sample_rate,
+                                "bitDepth": upgraded.bit_depth,
+                                "lossless": upgraded.is_lossless,
+                                "sourceId": upgraded.source_id,
+                                "sourceName": upgraded.source_name,
+                                "sourceKind": upgraded.source_kind,
+                                "qualityLabel": upgraded.quality_label,
+                            });
+                            let src_up = Source {
+                                video: upgraded.url,
+                                audio: None,
+                                user_agent: None,
+                                manifest: upgraded.manifest,
+                                headers: upgraded.headers.into_iter().collect(),
+                            };
+                            cache_put_stream(&id_bg, &mode_bg, &q_bg, &src_up, &info_up);
+                            if let Ok(managed) = lock(&app_bg) {
+                                if let Ok(mut engine) = managed.lock() {
+                                    if engine.state.generation == active_gen
+                                        && engine.state.mode != "video"
+                                        && engine.state.track.as_ref().is_some_and(|t| t.id == id_bg)
+                                    {
+                                        let pos = engine.state.position.max(0.0);
+                                        engine.state.audio_info = Some(info_up);
+                                        let _ = load(&mut engine, &src_up, pos);
+                                    }
+                                }
+                            }
+                        }
+                    });
+                    return Ok(src);
+                }
+            }
+        }
+
+        let (src, info) = yt_task.await.map_err(|e| e.to_string())??;
+        cache_put_stream(id, mode, &audio_quality, &src, &info);
+        set_engine_audio_info(app, info);
+        return Ok(src);
+    }
+
+    if mode != "video" && valid_id(id) {
+        if let Some((src, info)) = extract_yt_innertube_fast(id, &audio_quality).await {
+            cache_put_stream(id, mode, &audio_quality, &src, &info);
+            set_engine_audio_info(app, info);
+            return Ok(src);
+        }
+    }
+    let source = extract_yt_only(app, id, mode, &audio_quality).await?;
+    let info = serde_json::json!({
+        "sourceId": "builtin_youtube",
+        "sourceName": "YouTube Music",
+        "sourceKind": "youtube",
+        "lossless": false,
+        "qualityLabel": if mode == "video" { "YouTube Video" } else { "Standard · YouTube Music" },
+    });
+    cache_put_stream(id, mode, &audio_quality, &source, &info);
+    set_engine_audio_info(app, info);
+    Ok(source)
 }
 
 #[tauri::command]
@@ -281,6 +994,31 @@ fn load(engine: &mut Engine, source: &Source, position: f64) -> Result<(), Strin
     engine.player.command(&["stop"])?;
     while engine.player.event()?.is_some() {}
     engine.state.active_id = None;
+    // Never hijack the headset in WASAPI Exclusive mode while a voice call (Discord/etc.) is active;
+    // otherwise Windows invalidates the voice endpoint and reroutes voice audio to fallback Speakers.
+    if crate::win_native::is_voice_capture_active() {
+        let _ = engine.player.command(&["set", "audio-exclusive", "no"]);
+    }
+    // Use a browser-compatible default User-Agent so CDNs (JioSaavn, Audius R2, Archive)
+    // never reject or silence requests that carry bare "libmpv".
+    let ua = source.user_agent.as_deref().unwrap_or(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36",
+    );
+    let _ = engine.player.command(&["set", "user-agent", ua]);
+    // Forward custom stream headers (e.g. Addon/Jellyfin/Subsonic auth/Referer) cleanly
+    // and clear stale headers when absent so they never leak to the next track.
+    if source.headers.is_empty() {
+        let _ = engine.player.command(&["set", "http-header-fields", ""]);
+    } else {
+        let joined = source
+            .headers
+            .iter()
+            .filter(|(k, v)| !k.chars().any(char::is_control) && !v.chars().any(char::is_control))
+            .map(|(k, v)| format!("{k}: {v}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let _ = engine.player.command(&["set", "http-header-fields", &joined]);
+    }
     engine.player.command(&[
         "set",
         "vid",
@@ -295,13 +1033,22 @@ fn load(engine: &mut Engine, source: &Source, position: f64) -> Result<(), Strin
         "pause",
         if engine.state.paused { "yes" } else { "no" },
     ])?;
-    let start = format!("start={position}");
+    // CRITICAL libmpv + FLAC HTTP fix:
+    // Passing a non-zero `start=<pos>` to `loadfile` on HTTP FLAC streams causes FFmpeg's
+    // flac demuxer to byte-seek before frame 0, leaving libmpv stuck at `ao=null` (total silence).
+    // Always open HTTP streams at `start=0` so WASAPI opens cleanly, then seek right after audio starts.
+    let defer_seek = position > 0.5 && source.video.starts_with("http");
+    let start_pos = if defer_seek { 0.0 } else { position };
+    engine.state.pending_seek = if defer_seek { Some(position) } else { None };
+    let mut opt_parts = vec![format!("start={start_pos}")];
+    if source.manifest.as_deref() == Some("dash") {
+        opt_parts.push("demuxer-lavf-format=dash".to_string());
+    }
     // audio-files is a per-file option; it cannot leak into the next audio-only load.
-    let options = if let Some(audio) = &source.audio {
-        format!("{start},audio-files=%{}%{}", audio.len(), audio)
-    } else {
-        start
-    };
+    if let Some(audio) = &source.audio {
+        opt_parts.push(format!("audio-files=%{}%{}", audio.len(), audio));
+    }
+    let options = opt_parts.join(",");
     engine
         .player
         .command(&["loadfile", &source.video, "replace", "-1", &options])?;
@@ -359,6 +1106,7 @@ fn select(
     state.local_index = 0;
     state.source = None;
     state.audio_info = None;
+    state.pending_seek = None;
     state.listening_session += 1;
     state.recorded = false;
     state.rollback = None;
@@ -444,7 +1192,7 @@ pub async fn play(
     track: Option<Track>,
     app: tauri::AppHandle,
 ) -> Result<(), String> {
-    if !valid_id(&video_id) {
+    if !sources::valid_track_id(&video_id) {
         return Err("ID video tidak valid".into());
     }
     let track = track.unwrap_or(Track {
@@ -462,6 +1210,147 @@ pub async fn play(
     let (generation, mode, cached) = select(&app, track.clone(), entry_id, true, None)?;
     sync_smtc(&app, Some(&track), false);
     finish_load(&app, generation, video_id, mode, cached, 0.0).await
+}
+
+#[tauri::command]
+pub async fn play_direct_stream(
+    track: Track,
+    entry_id: Option<i64>,
+    stream_url: String,
+    audio_info: Option<serde_json::Value>,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    if !sources::valid_track_id(&track.id) {
+        return Err("ID lagu tidak valid.".into());
+    }
+    let clean_url = stream_url.trim();
+    if !(clean_url.starts_with("https://") || clean_url.starts_with("http://"))
+        || clean_url.chars().any(char::is_control)
+    {
+        return Err("URL stream tidak valid.".into());
+    }
+    let (generation, _mode, _cached) = select(&app, track.clone(), entry_id, true, None)?;
+    sync_smtc(&app, Some(&track), false);
+    let managed = lock(&app)?;
+    let mut engine = managed.lock().map_err(|e| e.to_string())?;
+    if engine.state.generation != generation {
+        return Ok(());
+    }
+    if let Some(info) = audio_info {
+        engine.state.audio_info = Some(info);
+    }
+    let source = Source::simple(clean_url.to_string());
+    load(&mut engine, &source, 0.0)?;
+    engine.state.error = None;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn switch_active_stream(
+    source_kind: String,
+    source_id: String,
+    source_name: String,
+    stream_url: Option<String>,
+    audio_info: Option<serde_json::Value>,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    let (track, current_pos, mode, generation) = {
+        let managed = lock(&app)?;
+        let mut engine = managed.lock().map_err(|e| e.to_string())?;
+        let track = engine
+            .state
+            .track
+            .clone()
+            .ok_or_else(|| "Tidak ada lagu yang sedang diputar.".to_string())?;
+        let pos = engine.state.position.max(0.0);
+        let mode = engine.state.mode.clone();
+        engine.state.generation += 1;
+        engine.state.loading = true;
+        engine.state.error = None;
+        (track, pos, mode, engine.state.generation)
+    };
+
+    let (source, next_info) = if source_kind == "youtube" {
+        let audio_quality = app
+            .try_state::<Store>()
+            .and_then(|s| s.0.lock().ok().map(|db| audio_fx::read(&db).audio_quality))
+            .unwrap_or_else(|| "high".into());
+        let yt_target = if valid_id(&track.id) {
+            track.id.clone()
+        } else {
+            let query = format!(
+                "{} {}",
+                track.channel.as_deref().unwrap_or(""),
+                track.title
+            );
+            format!("ytsearch1:{}", query.trim())
+        };
+        let src = extract_yt_only(&app, &yt_target, &mode, &audio_quality).await?;
+        let info = audio_info.unwrap_or_else(|| {
+            serde_json::json!({
+                "sourceId": "builtin_youtube",
+                "sourceName": "YouTube Music",
+                "sourceKind": "youtube",
+                "lossless": false,
+                "qualityLabel": "Standard · YouTube Music",
+            })
+        });
+        (src, info)
+    } else {
+        let url_str = stream_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|u| (u.starts_with("https://") || u.starts_with("http://")) && !u.chars().any(char::is_control))
+            .ok_or_else(|| "URL stream tidak tersedia untuk sumber ini.".to_string())?
+            .to_string();
+        let info = audio_info.unwrap_or_else(|| {
+            serde_json::json!({
+                "sourceId": source_id,
+                "sourceName": source_name,
+                "sourceKind": source_kind,
+            })
+        });
+        let inferred_manifest = if url_str.to_ascii_lowercase().contains(".mpd")
+            || info["qualityLabel"]
+                .as_str()
+                .is_some_and(|q| q.to_ascii_lowercase().contains("dash"))
+        {
+            Some("dash".to_string())
+        } else {
+            None
+        };
+        (
+            Source {
+                video: url_str,
+                audio: None,
+                user_agent: None,
+                manifest: inferred_manifest,
+                headers: Vec::new(),
+            },
+            info,
+        )
+    };
+
+    let audio_quality = app
+        .try_state::<Store>()
+        .and_then(|s| s.0.lock().ok().map(|db| audio_fx::read(&db).audio_quality))
+        .unwrap_or_else(|| "lossless".into());
+    cache_put_stream(&track.id, &mode, &audio_quality, &source, &next_info);
+    let managed = lock(&app)?;
+    let mut engine = managed.lock().map_err(|e| e.to_string())?;
+    if engine.state.generation != generation {
+        return Ok(());
+    }
+    engine.state.audio_info = Some(next_info);
+    engine.state.paused = false;
+    engine.state.ended = false;
+    // Clamp seek position slightly inside current playback so switching to a slightly shorter
+    // master (e.g. YouTube music video with intro -> clean studio JioSaavn/Audius/FLAC) never
+    // starts past EOF with silence.
+    let safe_pos = if current_pos > 1.5 { current_pos } else { 0.0 };
+    load(&mut engine, &source, safe_pos)?;
+    engine.state.error = None;
+    Ok(())
 }
 const MINI_FULL: (f64, f64) = (560.0, 184.0);
 const MINI_COMPACT: (f64, f64) = (336.0, 92.0);
@@ -607,14 +1496,23 @@ pub fn audio_visualizer_level(app: tauri::AppHandle) -> AudioVizLevel {
 }
 
 fn apply_audio_fx_to_player(player: &player::Player, fx: &audio_fx::AudioEffects) -> Result<(), String> {
-    let base_af = audio_fx::build_af_string(fx);
-    let full_af = if base_af.is_empty() {
-        VIZ_AF_FILTER.to_string()
+    // Only engage WASAPI Exclusive when no voice capture/chat session (Discord, Teams, etc.) is active,
+    // so Sela never locks the headset endpoint and pushes voice chat audio to Speakers.
+    let allow_exclusive = fx.wasapi_exclusive && !crate::win_native::is_voice_capture_active();
+    if allow_exclusive {
+        let _ = player.command(&["set", "audio-exclusive", "yes"]);
+        let _ = player.command(&["set", "af", ""]);
     } else {
-        format!("{base_af},{VIZ_AF_FILTER}")
-    };
-    if player.command(&["set", "af", &full_af]).is_err() {
-        player.command(&["set", "af", &base_af])?;
+        let _ = player.command(&["set", "audio-exclusive", "no"]);
+        let base_af = audio_fx::build_af_string(fx);
+        let full_af = if base_af.is_empty() {
+            VIZ_AF_FILTER.to_string()
+        } else {
+            format!("{base_af},{VIZ_AF_FILTER}")
+        };
+        if player.command(&["set", "af", &full_af]).is_err() {
+            player.command(&["set", "af", &base_af])?;
+        }
     }
     player.command(&["set", "speed", &format!("{:.2}", fx.speed)])?;
     Ok(())
@@ -644,30 +1542,158 @@ pub async fn set_audio_effects(
     Ok(effects)
 }
 
-const ISLAND_COMPACT: (f64, f64) = (324.0, 44.0);
+const ISLAND_COMPACT_HIT: (f64, f64) = (324.0, 46.0);
 const ISLAND_EXPANDED: (f64, f64) = (596.0, 176.0);
 const ISLAND_TOP_MARGIN: f64 = 0.0;
 static ISLAND_PINNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static ISLAND_EXPANDED_STATE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+static ISLAND_HIT_LOOP_STARTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+static ISLAND_VISIBLE_STATE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+static ISLAND_SHUTDOWN: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
-fn island_top_center(
-    window: &tauri::WebviewWindow,
-    (w, h): (f64, f64),
-) -> Option<(tauri::PhysicalPosition<i32>, tauri::LogicalSize<f64>)> {
-    let monitor = window
+fn position_island_canvas(window: &tauri::WebviewWindow) {
+    let Some(monitor) = window
         .current_monitor()
         .ok()
         .flatten()
-        .or_else(|| window.primary_monitor().ok().flatten())?;
+        .or_else(|| window.primary_monitor().ok().flatten())
+    else {
+        return;
+    };
     let pos = monitor.position();
     let size = monitor.size();
     let scale = monitor.scale_factor();
-    let pw = (w * scale).round() as i32;
+    let pw = (ISLAND_EXPANDED.0 * scale).round() as i32;
+    let ph = (ISLAND_EXPANDED.1 * scale).round() as i32;
     let x = pos.x + (size.width as i32 - pw) / 2;
     let y = pos.y + (ISLAND_TOP_MARGIN * scale).round() as i32;
-    Some((
-        tauri::PhysicalPosition::new(x, y),
-        tauri::LogicalSize::new(w, h),
-    ))
+
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER,
+        };
+        let w = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            if let Ok(hwnd) = w.hwnd() {
+                unsafe {
+                    let _ = SetWindowPos(
+                        hwnd,
+                        None,
+                        x,
+                        y,
+                        pw,
+                        ph,
+                        SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                }
+            }
+        });
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = window.set_size(tauri::LogicalSize::new(
+            ISLAND_EXPANDED.0,
+            ISLAND_EXPANDED.1,
+        ));
+        let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+    }
+}
+
+/// Pure DWM-alpha-safe click-through controller for the fixed 596x176 Dynamic Island window.
+/// Never calls SetWindowRgn (which breaks WebView2 per-pixel transparency on Windows and paints
+/// white background artifacts) and never resizes the HWND (zero swap-chain flicker).
+/// Instead, it toggles WS_EX_TRANSPARENT via `set_ignore_cursor_events` only when the pointer
+/// enters/leaves the active compact or expanded notch bounds.
+fn start_island_hit_loop(app: &tauri::AppHandle) {
+    #[cfg(target_os = "windows")]
+    {
+        use std::sync::atomic::Ordering;
+        if ISLAND_SHUTDOWN.load(Ordering::Relaxed)
+            || ISLAND_HIT_LOOP_STARTED.swap(true, Ordering::SeqCst)
+        {
+            return;
+        }
+        let handle = app.clone();
+        std::thread::spawn(move || {
+            use windows::Win32::Foundation::{POINT, RECT};
+            use windows::Win32::UI::WindowsAndMessaging::{
+                GetCursorPos, GetWindowRect, IsWindow, IsWindowVisible,
+            };
+
+            let mut last_ignore: Option<bool> = None;
+            loop {
+                if ISLAND_SHUTDOWN.load(Ordering::Relaxed) {
+                    ISLAND_HIT_LOOP_STARTED.store(false, Ordering::SeqCst);
+                    break;
+                }
+                if !ISLAND_VISIBLE_STATE.load(Ordering::Relaxed) {
+                    last_ignore = None;
+                    std::thread::sleep(std::time::Duration::from_millis(240));
+                    continue;
+                }
+                let Some(win) = handle.get_webview_window("island") else {
+                    ISLAND_HIT_LOOP_STARTED.store(false, Ordering::SeqCst);
+                    break;
+                };
+                let Ok(hwnd) = win.hwnd() else {
+                    std::thread::sleep(std::time::Duration::from_millis(240));
+                    continue;
+                };
+                let visible = unsafe { IsWindow(Some(hwnd)).as_bool() && IsWindowVisible(hwnd).as_bool() };
+                if !visible {
+                    last_ignore = None;
+                    std::thread::sleep(std::time::Duration::from_millis(240));
+                    continue;
+                }
+
+                let mut pt = POINT::default();
+                let mut rect = RECT::default();
+                let got = unsafe {
+                    GetCursorPos(&mut pt).is_ok() && GetWindowRect(hwnd, &mut rect).is_ok()
+                };
+
+                if got {
+                    let expanded = ISLAND_EXPANDED_STATE.load(Ordering::Relaxed)
+                        || ISLAND_PINNED.load(Ordering::Relaxed);
+                    let win_w = (rect.right - rect.left).max(1) as f64;
+                    let scale = win_w / ISLAND_EXPANDED.0;
+                    let (hit_w, hit_h) = if expanded {
+                        (ISLAND_EXPANDED.0 * scale, ISLAND_EXPANDED.1 * scale)
+                    } else {
+                        (ISLAND_COMPACT_HIT.0 * scale, ISLAND_COMPACT_HIT.1 * scale)
+                    };
+                    let cx = rect.left as f64 + win_w * 0.5;
+                    let left = (cx - hit_w * 0.5).floor() as i32;
+                    let right = (cx + hit_w * 0.5).ceil() as i32;
+                    let top = rect.top;
+                    let bottom = rect.top + hit_h.ceil() as i32;
+
+                    let inside =
+                        pt.x >= left && pt.x <= right && pt.y >= top && pt.y <= bottom;
+                    let should_ignore = !inside;
+                    if last_ignore != Some(should_ignore) {
+                        last_ignore = Some(should_ignore);
+                        let w = win.clone();
+                        let _ = handle.run_on_main_thread(move || {
+                            if !ISLAND_SHUTDOWN.load(Ordering::Relaxed) {
+                                let _ = w.set_ignore_cursor_events(should_ignore);
+                            }
+                        });
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(36));
+            }
+        });
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = app;
+    }
 }
 
 fn ensure_island_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
@@ -680,7 +1706,7 @@ fn ensure_island_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> 
         tauri::WebviewUrl::App("index.html?view=island".into()),
     )
     .title("Sela Island")
-    .inner_size(ISLAND_COMPACT.0, ISLAND_COMPACT.1)
+    .inner_size(ISLAND_EXPANDED.0, ISLAND_EXPANDED.1)
     .decorations(false)
     .transparent(true)
     .shadow(false)
@@ -692,53 +1718,60 @@ fn ensure_island_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> 
 
     let win = builder.build().ok()?;
     let _ = win.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
-    if let Some((pos, size)) = island_top_center(&win, ISLAND_COMPACT) {
-        let _ = win.set_size(size);
-        let _ = win.set_position(pos);
-    }
+    position_island_canvas(&win);
+    start_island_hit_loop(app);
     Some(win)
 }
 
 fn show_island(app: &tauri::AppHandle) {
-    // Do not overlap with Mini Player mode
-    if let Some(mini) = app.try_state::<Mutex<MiniWindowState>>() {
-        if mini.lock().map(|m| m.active).unwrap_or(false) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if ISLAND_SHUTDOWN.load(std::sync::atomic::Ordering::Relaxed) {
             return;
         }
-    }
-    if let Some(win) = ensure_island_window(app) {
-        let target = if ISLAND_PINNED.load(std::sync::atomic::Ordering::Relaxed) {
-            ISLAND_EXPANDED
-        } else {
-            ISLAND_COMPACT
-        };
-        if let Some((pos, size)) = island_top_center(&win, target) {
-            let _ = win.set_size(size);
-            let _ = win.set_position(pos);
+        if !crate::settings::dynamic_island_enabled(&handle) {
+            hide_island(&handle);
+            return;
         }
-        let _ = win.set_always_on_top(true);
-        let _ = win.show();
-    }
+        // Do not overlap with Mini Player mode
+        if let Some(mini) = handle.try_state::<Mutex<MiniWindowState>>() {
+            if mini.lock().map(|m| m.active).unwrap_or(false) {
+                return;
+            }
+        }
+        if let Some(win) = ensure_island_window(&handle) {
+            let pinned = ISLAND_PINNED.load(std::sync::atomic::Ordering::Relaxed);
+            ISLAND_EXPANDED_STATE.store(pinned, std::sync::atomic::Ordering::Relaxed);
+            ISLAND_VISIBLE_STATE.store(true, std::sync::atomic::Ordering::Relaxed);
+            position_island_canvas(&win);
+            start_island_hit_loop(&handle);
+            let _ = win.set_always_on_top(true);
+            let _ = win.show();
+        }
+    });
 }
 
-fn hide_island(app: &tauri::AppHandle) {
-    if let Some(win) = app.get_webview_window("island") {
-        let _ = win.hide();
-    }
+pub(crate) fn hide_island(app: &tauri::AppHandle) {
+    ISLAND_VISIBLE_STATE.store(false, std::sync::atomic::Ordering::Relaxed);
+    ISLAND_EXPANDED_STATE.store(
+        ISLAND_PINNED.load(std::sync::atomic::Ordering::Relaxed),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(win) = handle.get_webview_window("island") {
+            let _ = win.hide();
+        }
+    });
 }
 
 #[tauri::command]
 pub fn set_island_pinned(pinned: bool, app: tauri::AppHandle) -> Result<(), String> {
     ISLAND_PINNED.store(pinned, std::sync::atomic::Ordering::Relaxed);
-    if let Some(win) = app.get_webview_window("island") {
-        let target = if pinned {
-            ISLAND_EXPANDED
-        } else {
-            ISLAND_COMPACT
-        };
-        if let Some((pos, size)) = island_top_center(&win, target) {
-            let _ = win.set_size(size);
-            let _ = win.set_position(pos);
+    if pinned {
+        ISLAND_EXPANDED_STATE.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(win) = app.get_webview_window("island") {
+            let _ = win.set_ignore_cursor_events(false);
         }
     }
     Ok(())
@@ -746,17 +1779,11 @@ pub fn set_island_pinned(pinned: bool, app: tauri::AppHandle) -> Result<(), Stri
 
 #[tauri::command]
 pub fn set_island_expanded(expanded: bool, app: tauri::AppHandle) -> Result<(), String> {
-    let Some(win) = app.get_webview_window("island") else {
-        return Ok(());
-    };
-    let target = if expanded {
-        ISLAND_EXPANDED
-    } else {
-        ISLAND_COMPACT
-    };
-    if let Some((pos, size)) = island_top_center(&win, target) {
-        let _ = win.set_size(size);
-        let _ = win.set_position(pos);
+    ISLAND_EXPANDED_STATE.store(expanded, std::sync::atomic::Ordering::Relaxed);
+    if expanded {
+        if let Some(win) = app.get_webview_window("island") {
+            let _ = win.set_ignore_cursor_events(false);
+        }
     }
     Ok(())
 }
@@ -776,6 +1803,117 @@ pub fn restore_from_island(app: tauri::AppHandle) -> Result<(), String> {
 pub fn dismiss_island(app: tauri::AppHandle) -> Result<(), String> {
     hide_island(&app);
     Ok(())
+}
+
+/// True edge-to-edge fullscreen on Windows (overrides tao's WM_NCCALCSIZE work-area clamp
+/// so borderless maximized windows cover 100% of the monitor including the taskbar strip).
+#[tauri::command]
+pub fn set_true_fullscreen(window: tauri::WebviewWindow, enabled: bool) -> Result<(), String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static WAS_FULLSCREEN: AtomicBool = AtomicBool::new(false);
+    if enabled {
+        let already = window.is_fullscreen().unwrap_or(false);
+        WAS_FULLSCREEN.store(already, Ordering::Relaxed);
+        if already {
+            return Ok(());
+        }
+    } else if WAS_FULLSCREEN.swap(false, Ordering::Relaxed) {
+        return Ok(());
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        window.set_fullscreen(enabled).map_err(|e| e.to_string())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::sync::Mutex;
+        use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+        use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowRect, IsZoomed, SetWindowPos, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE,
+            SWP_NOZORDER, WM_NCCALCSIZE,
+        };
+
+        const SUBCLASS_ID: usize = 0x53_45_46_53;
+
+        unsafe extern "system" fn fullscreen_client(
+            hwnd: HWND,
+            msg: u32,
+            wparam: WPARAM,
+            lparam: LPARAM,
+            _id: usize,
+            _data: usize,
+        ) -> LRESULT {
+            std::panic::catch_unwind(|| {
+                if msg == WM_NCCALCSIZE && wparam.0 != 0 {
+                    return LRESULT(0);
+                }
+                unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+            })
+            .unwrap_or(LRESULT(0))
+        }
+
+        static MAXIMIZED_RECT: Mutex<Option<RECT>> = Mutex::new(None);
+
+        let w = window.clone();
+        window
+            .run_on_main_thread(move || {
+                let Ok(hwnd) = w.hwnd() else { return };
+                if enabled {
+                    let mut r = RECT::default();
+                    let zoomed =
+                        unsafe { IsZoomed(hwnd).as_bool() && GetWindowRect(hwnd, &mut r).is_ok() };
+                    if let Ok(mut guard) = MAXIMIZED_RECT.lock() {
+                        *guard = zoomed.then_some(r);
+                    }
+                    unsafe {
+                        let _ = SetWindowSubclass(hwnd, Some(fullscreen_client), SUBCLASS_ID, 0);
+                    }
+                    let _ = w.set_fullscreen(true);
+                    if let Ok(Some(m)) = w.current_monitor() {
+                        let (p, s) = (m.position(), m.size());
+                        unsafe {
+                            let _ = SetWindowPos(
+                                hwnd,
+                                None,
+                                p.x,
+                                p.y,
+                                s.width as i32,
+                                s.height as i32,
+                                SWP_FRAMECHANGED | SWP_NOZORDER,
+                            );
+                        }
+                    }
+                } else {
+                    let _ = w.set_fullscreen(false);
+                    unsafe {
+                        let _ = RemoveWindowSubclass(hwnd, Some(fullscreen_client), SUBCLASS_ID);
+                    }
+                    let saved = MAXIMIZED_RECT.lock().ok().and_then(|mut g| g.take());
+                    let (r, flags) = match saved {
+                        Some(r) => (r, SWP_FRAMECHANGED | SWP_NOZORDER),
+                        None => (
+                            RECT::default(),
+                            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER,
+                        ),
+                    };
+                    unsafe {
+                        let _ = SetWindowPos(
+                            hwnd,
+                            None,
+                            r.left,
+                            r.top,
+                            r.right - r.left,
+                            r.bottom - r.top,
+                            flags,
+                        );
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())
+    }
 }
 
 #[tauri::command]
@@ -944,6 +2082,52 @@ fn read_audio_info(player: &player::Player) -> Option<serde_json::Value> {
         "bitrateKbps": bitrate_kbps,
         "lossless": lossless,
     }))
+}
+
+fn merge_audio_info(
+    existing: Option<&serde_json::Value>,
+    probed: Option<serde_json::Value>,
+    is_local: bool,
+) -> Option<serde_json::Value> {
+    let mut merged = match (existing, probed) {
+        (Some(ex), Some(pr)) => {
+            let mut obj = ex.as_object().cloned().unwrap_or_default();
+            if let Some(p_obj) = pr.as_object() {
+                if let Some(c) = p_obj.get("codec").filter(|v| !v.is_null()) {
+                    obj.insert("codec".into(), c.clone());
+                }
+                if let Some(sr) = p_obj.get("sampleRate").filter(|v| !v.is_null()) {
+                    obj.insert("sampleRate".into(), sr.clone());
+                }
+                if let Some(br) = p_obj.get("bitrateKbps").filter(|v| !v.is_null()) {
+                    obj.insert("bitrateKbps".into(), br.clone());
+                }
+                let ex_lossless = obj
+                    .get("lossless")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let pr_lossless = p_obj
+                    .get("lossless")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                obj.insert("lossless".into(), serde_json::json!(ex_lossless || pr_lossless));
+            }
+            obj
+        }
+        (Some(ex), None) => ex.as_object().cloned().unwrap_or_default(),
+        (None, Some(pr)) => pr.as_object().cloned().unwrap_or_default(),
+        (None, None) => return None,
+    };
+    if !merged.contains_key("sourceName") {
+        if is_local {
+            merged.insert("sourceName".into(), serde_json::json!("Local File"));
+            merged.insert("sourceKind".into(), serde_json::json!("local"));
+        } else {
+            merged.insert("sourceName".into(), serde_json::json!("YouTube Music"));
+            merged.insert("sourceKind".into(), serde_json::json!("youtube"));
+        }
+    }
+    Some(serde_json::Value::Object(merged))
 }
 
 #[tauri::command]
@@ -1128,11 +2312,12 @@ async fn advance(
             let ytm_auth = ytm_cookie
                 .as_deref()
                 .and_then(crate::ytm_auth::sapisidhash_header);
-            let candidates = crate::recommendations::radio_with_auth(
-                &seed.id,
+            let candidates = crate::recommendations::radio_for_track(
+                &seed,
                 &region,
                 ytm_cookie.as_deref(),
                 ytm_auth.as_deref(),
+                &app.state::<Store>(),
             )
             .await?;
             let managed = lock(app)?;
@@ -1399,10 +2584,7 @@ pub async fn open_local(app: tauri::AppHandle) -> Result<Option<String>, String>
     if !path.is_file() {
         return Err("Berkas tidak ditemukan".into());
     }
-    let source = Source {
-        video: path.to_str().ok_or("Path tidak didukung")?.into(),
-        audio: None,
-    };
+    let source = Source::simple(path.to_str().ok_or("Path tidak didukung")?.into());
     let file_name = file.file_name();
     let managed = lock(&app)?;
     let mut engine = managed.lock().map_err(|e| e.to_string())?;
@@ -1465,10 +2647,7 @@ fn load_local_path(
         .and_then(|s| s.to_str())
         .unwrap_or("Audio Lokal")
         .to_string();
-    let source = Source {
-        video: canonical.to_str().ok_or("Path tidak didukung")?.into(),
-        audio: None,
-    };
+    let source = Source::simple(canonical.to_str().ok_or("Path tidak didukung")?.into());
     let track = Track {
         id: format!("local:{file_name}"),
         title: file_name.clone(),
@@ -1622,9 +2801,38 @@ async fn worker(app: tauri::AppHandle) {
             if let Some(duration) = engine.player.number("duration")? {
                 engine.state.duration = Some(duration);
             }
+            // Apply deferred post-load seek once WASAPI audio output is active (prevents FLAC `ao=null` silence).
+            if !engine.state.loading
+                && engine.state.active_id.is_some()
+                && engine.state.position > 0.05
+            {
+                if let Some(target) = engine.state.pending_seek.take() {
+                    let safe_target = match engine.state.duration {
+                        Some(dur) if dur > 3.0 => target.min((dur - 2.0).max(0.0)),
+                        _ => target,
+                    };
+                    if safe_target > 0.5 {
+                        let _ = engine.player.command(&[
+                            "seek",
+                            &safe_target.to_string(),
+                            "absolute+keyframes",
+                        ]);
+                        engine.state.position = safe_target;
+                    }
+                }
+            }
             if !engine.state.loading && engine.state.active_id.is_some() {
-                if engine.state.audio_info.is_none() {
-                    engine.state.audio_info = read_audio_info(&engine.player);
+                let needs_probe = engine
+                    .state
+                    .audio_info
+                    .as_ref()
+                    .and_then(|v| v.get("codec"))
+                    .and_then(|v| v.as_str())
+                    .is_none();
+                if needs_probe {
+                    let probed = read_audio_info(&engine.player);
+                    engine.state.audio_info =
+                        merge_audio_info(engine.state.audio_info.as_ref(), probed, engine.state.local);
                 }
                 if let (Some(track), Some(duration)) = (&engine.state.track, engine.state.duration)
                 {
@@ -1656,7 +2864,9 @@ async fn worker(app: tauri::AppHandle) {
                         if engine.state.active_id.is_some() {
                             engine.state.loading = false;
                             engine.state.rollback = None;
-                            engine.state.audio_info = read_audio_info(&engine.player);
+                            let probed = read_audio_info(&engine.player);
+                            engine.state.audio_info =
+                                merge_audio_info(engine.state.audio_info.as_ref(), probed, engine.state.local);
                             if engine.state.consume_once && engine.state.repeat == "once" {
                                 app.state::<Store>().0.lock().map_err(|e|e.to_string())?.execute("UPDATE desktop_playback_options SET repeat='off' WHERE id=1",[]).map_err(|e|e.to_string())?;
                                 engine.state.repeat = "off".into();
@@ -1695,6 +2905,26 @@ async fn worker(app: tauri::AppHandle) {
                                 continue;
                             }
                             engine.state.prepared = None;
+                            if let Some(ref tr) = engine.state.track {
+                                cache_evict_stream(&tr.id);
+                                sources::mark_upgrade_failed(
+                                    &tr.title,
+                                    tr.channel.as_deref().unwrap_or(""),
+                                );
+                                // Only mark Innertube failed if the failing stream was actually YouTube;
+                                // if an external FLAC/Addon/Archive failed, keep fast YouTube Innertube intact!
+                                let was_yt = engine
+                                    .state
+                                    .audio_info
+                                    .as_ref()
+                                    .and_then(|v| v.get("sourceKind"))
+                                    .and_then(|v| v.as_str())
+                                    .map(|k| k == "youtube")
+                                    .unwrap_or(true);
+                                if was_yt {
+                                    mark_innertube_failed(&tr.id);
+                                }
+                            }
                             if engine.state.retry_allowed() {
                                 engine.state.failures += 1;
                                 engine.state.generation += 1;
@@ -1881,6 +3111,123 @@ struct TrayLabels {
     pause: tauri::menu::MenuItem<tauri::Wry>,
     exit: tauri::menu::MenuItem<tauri::Wry>,
 }
+pub(crate) fn snapshot_for_together(app: &tauri::AppHandle) -> serde_json::Value {
+    let Ok(managed) = lock(app) else {
+        return serde_json::json!({
+            "track": serde_json::Value::Null,
+            "position": 0.0,
+            "duration": serde_json::Value::Null,
+            "volume": 80.0,
+            "paused": true,
+            "repeat": "off",
+            "autoplay": true,
+            "audioInfo": serde_json::Value::Null
+        });
+    };
+    let Ok(engine) = managed.lock() else {
+        return serde_json::json!({
+            "track": serde_json::Value::Null,
+            "position": 0.0,
+            "duration": serde_json::Value::Null,
+            "volume": 80.0,
+            "paused": true,
+            "repeat": "off",
+            "autoplay": true,
+            "audioInfo": serde_json::Value::Null
+        });
+    };
+    let volume = engine.player.number("volume").ok().flatten().unwrap_or(80.0);
+    let pos = engine
+        .player
+        .number("time-pos")
+        .ok()
+        .flatten()
+        .unwrap_or(engine.state.position);
+    let dur = engine
+        .player
+        .number("duration")
+        .ok()
+        .flatten()
+        .or(engine.state.duration);
+    serde_json::json!({
+        "track": engine.state.track,
+        "position": pos,
+        "duration": dur,
+        "volume": volume,
+        "paused": engine.state.paused,
+        "repeat": engine.state.repeat,
+        "autoplay": engine.state.autoplay,
+        "audioInfo": engine.state.audio_info
+    })
+}
+
+pub(crate) fn execute_remote_action(
+    app: &tauri::AppHandle,
+    action: &str,
+    value: Option<f64>,
+) -> Result<(), String> {
+    match action {
+        "toggle" | "play" | "pause" => {
+            let managed = lock(app)?;
+            let mut engine = managed.lock().map_err(|e| e.to_string())?;
+            let next_paused = match action {
+                "play" => false,
+                "pause" => true,
+                _ => !engine.state.paused,
+            };
+            engine
+                .player
+                .command(&["set", "pause", if next_paused { "yes" } else { "no" }])?;
+            engine.state.paused = next_paused;
+            let track = engine.state.track.clone();
+            drop(engine);
+            sync_smtc(app, track.as_ref(), next_paused);
+            Ok(())
+        }
+        "seek" => {
+            let secs = value.ok_or("Posisi seek diperlukan.")?.max(0.0);
+            if !secs.is_finite() {
+                return Err("Posisi seek tidak valid.".into());
+            }
+            let managed = lock(app)?;
+            let mut engine = managed.lock().map_err(|e| e.to_string())?;
+            engine
+                .player
+                .command(&["seek", &secs.to_string(), "absolute+exact"])?;
+            engine.state.position = secs;
+            Ok(())
+        }
+        "volume" => {
+            let vol = value.ok_or("Nilai volume diperlukan.")?;
+            if !vol.is_finite() {
+                return Err("Nilai volume tidak valid.".into());
+            }
+            let clamped = vol.clamp(0.0, 100.0);
+            let managed = lock(app)?;
+            let engine = managed.lock().map_err(|e| e.to_string())?;
+            engine
+                .player
+                .command(&["set", "volume", &clamped.to_string()])?;
+            Ok(())
+        }
+        "next" => {
+            let app_clone = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = playback_next(app_clone).await;
+            });
+            Ok(())
+        }
+        "prev" => {
+            let app_clone = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = playback_previous(app_clone).await;
+            });
+            Ok(())
+        }
+        _ => Err(format!("Aksi remote tidak dikenal: {action}")),
+    }
+}
+
 pub fn set_tray_language(app: &tauri::AppHandle, language: &str) -> Result<(), String> {
     let labels = app.state::<TrayLabels>();
     let english = language == "en" || language == "system" && !system_indonesian();
@@ -2069,8 +3416,12 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                         }
                     }
                 } else {
+                    ISLAND_SHUTDOWN.store(true, std::sync::atomic::Ordering::Relaxed);
                     hide_island(&handle);
                 }
+            }
+            tauri::WindowEvent::Destroyed => {
+                ISLAND_SHUTDOWN.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             _ => {}
         });

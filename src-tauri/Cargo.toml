@@ -1,6 +1,6 @@
 [package]
 name = "sela"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 
 [lib]
@@ -18,7 +18,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 url = "2"
 md5 = "0.7"
 
-tokio = { version = "1", features = ["process", "time", "io-util"] }
+tokio = { version = "1", features = ["process", "time", "io-util", "rt-multi-thread"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 [target.'cfg(not(target_os = "android"))'.dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
@@ -37,6 +37,7 @@ windows = { version = "0.62", features = [
   "Storage_Streams",
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
+  "Win32_Media_Audio",
   "Win32_System_Com",
   "Win32_System_Power",
   "Win32_System_Threading",
@@ -47,3 +48,9 @@ windows = { version = "0.62", features = [
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+opt-level = "s"

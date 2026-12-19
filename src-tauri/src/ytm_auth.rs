@@ -520,6 +520,10 @@ fn close_login_window(app: &AppHandle) {
 
 #[tauri::command]
 pub fn ytm_status(store: tauri::State<Store>) -> Result<YtmAccountStatus, String> {
+    ytm_status_core(&store)
+}
+
+pub(crate) fn ytm_status_core(store: &Store) -> Result<YtmAccountStatus, String> {
     let db = store.0.lock().map_err(|e| e.to_string())?;
     Ok(read_status(&db))
 }
@@ -647,6 +651,16 @@ pub async fn ytm_sign_in_cookie(
     app: AppHandle,
     store: tauri::State<'_, Store>,
 ) -> Result<YtmAccountStatus, String> {
+    let status = ytm_sign_in_cookie_core(raw_cookie, &store).await?;
+    let _ = app.emit("ytm-auth-changed", true);
+    trigger_auto_sync(app);
+    Ok(status)
+}
+
+pub(crate) async fn ytm_sign_in_cookie_core(
+    raw_cookie: String,
+    store: &Store,
+) -> Result<YtmAccountStatus, String> {
     let trimmed = raw_cookie.trim();
     let cookie = trimmed
         .strip_prefix("Cookie:")
@@ -678,8 +692,6 @@ pub async fn ytm_sign_in_cookie(
         .map_err(|e| e.to_string())?;
         read_status(&db)
     };
-    let _ = app.emit("ytm-auth-changed", true);
-    trigger_auto_sync(app);
     Ok(status)
 }
 
@@ -716,7 +728,7 @@ pub fn spawn_auto_sync_loop(app: AppHandle) {
     });
 }
 
-async fn sync_library_inner(store: &Store) -> Result<YtmSyncSummary, String> {
+pub(crate) async fn sync_library_inner(store: &Store) -> Result<YtmSyncSummary, String> {
     let cookie = {
         let db = store.0.lock().map_err(|e| e.to_string())?;
         read_cookie(&db).ok_or("Belum terhubung ke akun YouTube Music.")?
@@ -863,13 +875,16 @@ pub async fn ytm_sync_library(
     sync_library_inner(&store).await
 }
 
+pub(crate) fn ytm_logout_db(store: &Store) -> Result<(), String> {
+    let db = store.0.lock().map_err(|e| e.to_string())?;
+    db.execute("DELETE FROM ytm_account", [])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn ytm_logout(app: AppHandle, store: tauri::State<'_, Store>) -> Result<(), String> {
-    {
-        let db = store.0.lock().map_err(|e| e.to_string())?;
-        db.execute("DELETE FROM ytm_account", [])
-            .map_err(|e| e.to_string())?;
-    }
+    ytm_logout_db(store.inner())?;
     #[cfg(not(target_os = "android"))]
     {
         let handle = app.clone();

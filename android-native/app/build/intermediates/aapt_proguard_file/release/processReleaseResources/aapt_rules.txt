@@ -1,0 +1,8 @@
+-keep class androidx.core.app.CoreComponentFactory { <init>(); }
+-keep class androidx.core.content.FileProvider { <init>(); }
+-keep class androidx.profileinstaller.ProfileInstallReceiver { <init>(); }
+-keep class androidx.startup.InitializationProvider { <init>(); }
+-keep class app.sela.android.MainActivity { <init>(); }
+-keep class app.sela.android.SelaApplication { <init>(); }
+-keep class app.sela.android.YtmLoginActivity { <init>(); }
+-keep class app.sela.android.playback.SelaPlaybackService { <init>(); }

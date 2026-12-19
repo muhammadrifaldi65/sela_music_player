@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { errorText, t } from "./i18n.svelte";
-  import { playTrack, type Entry, type Track } from "./playback.svelte";
+  import { playTrack, playback, type Entry, type Track } from "./playback.svelte";
   import PlaylistPicker from "./PlaylistPicker.svelte";
   import { submitTrackFeedback } from "./genreDiscovery.svelte";
   import { offlineStore } from "./offlineStore.svelte";
@@ -153,8 +153,21 @@
   {:else}
     <ul class="collection-track-list">
       {#each visible as track, idx (track.id)}
-        <li class="collection-track-row">
-          <span class="collection-track-index">{idx + 1}</span>
+        {@const isPlaying = (playback.current?.track.id ?? playback.state?.track?.id) === track.id}
+        <li class="collection-track-row" class:is-playing={isPlaying}>
+          <span class="collection-track-index">
+            {#if isPlaying}
+              <span
+                class="sela-eq-bars"
+                class:is-paused={Boolean(playback.state?.paused)}
+                aria-hidden="true"
+              >
+                <i></i><i></i><i></i>
+              </span>
+            {:else}
+              {idx + 1}
+            {/if}
+          </span>
           <button
             type="button"
             class="collection-track-play"

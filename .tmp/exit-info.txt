@@ -1,0 +1,68 @@
+ACTIVITY MANAGER PROCESS EXIT INFO (dumpsys activity exit-info)
+Last Timestamp of Persistence Into Persistent Storage: 2026-12-19 09:15:04.381
+  package: app.sela.desktop
+    Historical Process Exit for uid=10589
+        ApplicationExitInfo #0:
+          timestamp=2026-12-19 09:19:29.154 pid=639 realUid=10589 packageUid=10589 definingUid=10589 user=0
+          process=app.sela.desktop reason=16 (PACKAGE UPDATED) subreason=0 (UNKNOWN) status=0
+          importance=100 pss=353MB rss=458MB description=stop app.sela.desktop due to installPackageLI state=empty trace=null
+        ApplicationExitInfo #1:
+          timestamp=2026-12-19 09:15:32.217 pid=22832 realUid=10589 packageUid=10589 definingUid=10589 user=0
+          process=app.sela.desktop reason=16 (PACKAGE UPDATED) subreason=0 (UNKNOWN) status=0
+          importance=100 pss=338MB rss=444MB description=stop app.sela.desktop due to installPackageLI state=empty trace=null
+        ApplicationExitInfo #2:
+          timestamp=2026-12-19 09:00:11.045 pid=22319 realUid=10589 packageUid=10589 definingUid=10589 user=0
+          process=app.sela.desktop reason=13 (OTHER KILLS BY SYSTEM) subreason=0 (UNKNOWN) status=0
+          importance=300 pss=0.00 rss=0.00 description=MiuiMemoryService(started-services) state=empty trace=null
+        ApplicationExitInfo #3:
+          timestamp=2026-12-19 09:00:08.502 pid=8391 realUid=10589 packageUid=10589 definingUid=10589 user=0
+          process=app.sela.desktop reason=16 (PACKAGE UPDATED) subreason=0 (UNKNOWN) status=0
+          importance=100 pss=234MB rss=231MB description=stop app.sela.desktop due to installPackageLI state=empty trace=null
+        ApplicationExitInfo #4:
+          timestamp=2026-12-19 08:28:42.493 pid=23909 realUid=10589 packageUid=10589 definingUid=10589 user=0
+          process=app.sela.desktop reason=13 (OTHER KILLS BY SYSTEM) subreason=0 (UNKNOWN) status=0
+          importance=400 pss=226MB rss=314MB description=SwipeUpClean state=empty trace=null
+        ApplicationExitInfo #5:
+          timestamp=2026-12-19 08:10:04.298 pid=30651 realUid=10589 packageUid=10589 definingUid=10589 user=0
+          process=app.sela.desktop reason=13 (OTHER KILLS BY SYSTEM) subreason=0 (UNKNOWN) status=0
+          importance=400 pss=204MB rss=96MB description=SwipeUpClean state=empty trace=null
+        ApplicationExitInfo #6:
+          timestamp=2026-12-19 01:59:28.473 pid=25079 realUid=10589 packageUid=10589 definingUid=10589 user=0
+          process=app.sela.desktop reason=16 (PACKAGE UPDATED) subreason=0 (UNKNOWN) status=0
+          importance=125 pss=274MB rss=382MB description=stop app.sela.desktop due to installPackageLI state=empty trace=null
+        ApplicationExitInfo #7:
+          timestamp=2026-12-19 01:46:25.617 pid=23660 realUid=10589 packageUid=10589 definingUid=10589 user=0
+          process=app.sela.desktop reason=16 (PACKAGE UPDATED) subreason=0 (UNKNOWN) status=0
+          importance=100 pss=246MB rss=347MB description=stop app.sela.desktop due to installPackageLI state=empty trace=null
+        ApplicationExitInfo #8:
+          timestamp=2026-12-19 01:42:14.614 pid=9316 realUid=10589 packageUid=10589 definingUid=10589 user=0
+          process=app.sela.desktop reason=16 (PACKAGE UPDATED) subreason=0 (UNKNOWN) status=0
+          importance=100 pss=256MB rss=356MB description=stop app.sela.desktop due to installPackageLI state=empty trace=null
+        ApplicationExitInfo #9:
+          timestamp=2026-12-19 01:06:13.847 pid=7708 realUid=10589 packageUid=10589 definingUid=10589 user=0
+          process=app.sela.desktop reason=16 (PACKAGE UPDATED) subreason=0 (UNKNOWN) status=0
+          importance=100 pss=204MB rss=297MB description=stop app.sela.desktop due to installPackageLI state=empty trace=null
+        ApplicationExitInfo #10:
+          timestamp=2026-12-19 01:04:34.707 pid=4149 realUid=10589 packageUid=10589 definingUid=10589 user=0
+          process=app.sela.desktop reason=16 (PACKAGE UPDATED) subreason=0 (UNKNOWN) status=0
+          importance=100 pss=229MB rss=329MB description=stop app.sela.desktop due to installPackageLI state=empty trace=null
+        ApplicationExitInfo #11:
+          timestamp=2026-12-19 01:00:55.528 pid=29447 realUid=10589 packageUid=10589 definingUid=10589 user=0
+          process=app.sela.desktop reason=16 (PACKAGE UPDATED) subreason=0 (UNKNOWN) status=0
+          importance=125 pss=234MB rss=342MB description=stop app.sela.desktop due to installPackageLI state=empty trace=null
+        ApplicationExitInfo #12:
+          timestamp=2026-12-19 00:46:22.661 pid=28085 realUid=10589 packageUid=10589 definingUid=10589 user=0
+          process=app.sela.desktop reason=16 (PACKAGE UPDATED) subreason=0 (UNKNOWN) status=0
+          importance=100 pss=219MB rss=325MB description=stop app.sela.desktop due to installPackageLI state=empty trace=null
+        ApplicationExitInfo #13:
+          timestamp=2026-12-19 00:43:15.347 pid=26625 realUid=10589 packageUid=10589 definingUid=10589 user=0
+          process=app.sela.desktop reason=16 (PACKAGE UPDATED) subreason=0 (UNKNOWN) status=0
+          importance=100 pss=231MB rss=337MB description=stop app.sela.desktop due to installPackageLI state=empty trace=null
+        ApplicationExitInfo #14:
+          timestamp=2026-12-19 00:37:15.934 pid=22949 realUid=10589 packageUid=10589 definingUid=10589 user=0
+          process=app.sela.desktop reason=16 (PACKAGE UPDATED) subreason=0 (UNKNOWN) status=0
+          importance=100 pss=317MB rss=436MB description=stop app.sela.desktop due to installPackageLI state=empty trace=null
+        ApplicationExitInfo #15:
+          timestamp=2026-12-19 00:25:09.290 pid=2162 realUid=10589 packageUid=10589 definingUid=10589 user=0
+          process=app.sela.desktop reason=16 (PACKAGE UPDATED) subreason=0 (UNKNOWN) status=0
+          importance=100 pss=337MB rss=382MB description=stop app.sela.desktop due to installPackageLI state=empty trace=null

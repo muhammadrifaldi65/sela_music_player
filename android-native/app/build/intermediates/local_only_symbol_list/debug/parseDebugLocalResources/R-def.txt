@@ -1,0 +1,17 @@
+R_DEF: Internal format may change without notice
+local
+drawable ic_launcher_background
+drawable ic_launcher_foreground
+drawable ic_stat_sela
+font sf_pro_display_bold
+font sf_pro_display_heavy
+font sf_pro_display_medium
+font sf_pro_display_regular
+font sf_pro_display_semibold
+mipmap ic_launcher
+mipmap ic_launcher_foreground
+mipmap ic_launcher_round
+string app_name
+string sela_notification_channel_name
+style Theme.SelaNative
+xml file_paths

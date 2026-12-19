@@ -107,7 +107,7 @@ pub fn choose(
         .collect();
     let mut fallback = None;
     for track in candidates {
-        if !valid_id(&track.id)
+        if !crate::sources::valid_track_id(&track.id)
             || track.title.trim().is_empty()
             || track.title.len() > 4096
             || track
@@ -145,6 +145,7 @@ fn text(value: &Value) -> String {
         .unwrap_or_default()
 }
 
+#[allow(dead_code)] // examples/radio_smoke.rs is the only caller; cargo check builds the lib alone.
 pub async fn radio(seed: &str) -> Result<Vec<Track>, String> {
     radio_in(seed, "US").await
 }
@@ -155,6 +156,31 @@ pub async fn radio_in(seed: &str, region: &str) -> Result<Vec<Track>, String> {
 }
 
 /// Watch-next radio optionally authenticated with the user's YouTube Music session.
+pub async fn radio_for_track(
+    seed: &Track,
+    region: &str,
+    cookie: Option<&str>,
+    auth_header: Option<&str>,
+    store: &crate::Store,
+) -> Result<Vec<Track>, String> {
+    if crate::sources::is_yt_video_id(&seed.id) {
+        return radio_with_auth(&seed.id, region, cookie, auth_header).await;
+    }
+    let ext = crate::sources::related_tracks_for_external(seed, store).await;
+    if !ext.is_empty() {
+        return Ok(ext);
+    }
+    if let Some(yt_id) = crate::sources::find_yt_video_id_for_track(
+        &seed.title,
+        seed.channel.as_deref().unwrap_or(""),
+    )
+    .await
+    {
+        return radio_with_auth(&yt_id, region, cookie, auth_header).await;
+    }
+    Err("Tidak ada rekomendasi lanjutan untuk lagu ini.".into())
+}
+
 pub async fn radio_with_auth(
     seed: &str,
     region: &str,

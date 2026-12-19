@@ -1,0 +1,17 @@
+[ {
+   "description": "",
+   "devtoolsFrontendUrl": "https://aka.ms/docs-landing-page/serve_rev/@981554cd2b984e60274c04ab7a6cbaaa34d644c7/inspector.html?ws=127.0.0.1:9222/devtools/page/20B74795363A14FC4D08BBAC5109AA15",
+   "id": "20B74795363A14FC4D08BBAC5109AA15",
+   "title": "Sela",
+   "type": "page",
+   "url": "http://127.0.0.1:1420/index.html?view=island",
+   "webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/page/20B74795363A14FC4D08BBAC5109AA15"
+}, {
+   "description": "",
+   "devtoolsFrontendUrl": "https://aka.ms/docs-landing-page/serve_rev/@981554cd2b984e60274c04ab7a6cbaaa34d644c7/inspector.html?ws=127.0.0.1:9222/devtools/page/20D00A4B9BE369D2F949866D8584CCA7",
+   "id": "20D00A4B9BE369D2F949866D8584CCA7",
+   "title": "Sela",
+   "type": "page",
+   "url": "http://127.0.0.1:1420/",
+   "webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/page/20D00A4B9BE369D2F949866D8584CCA7"
+} ]

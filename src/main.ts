@@ -49,5 +49,11 @@ if (isIsland) {
       }
       mount(Root, { target: document.getElementById("root")! });
     },
-  );
+  ).catch((err) => {
+    console.error("[Sela boot error]", err);
+    const root = document.getElementById("root");
+    if (root) {
+      root.innerHTML = `<div style="padding:32px;color:#f3f4f6;font-family:sans-serif;background:#121316;min-height:100vh"><h3>Sela gagal memuat antarmuka</h3><pre style="white-space:pre-wrap;color:#fca5a5">${String(err?.stack ?? err)}</pre></div>`;
+    }
+  });
 }

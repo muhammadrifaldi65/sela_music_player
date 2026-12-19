@@ -190,7 +190,7 @@ fn parse_github_release(
     ))
 }
 
-pub fn is_trusted_url(url: &str) -> bool {
+pub fn is_trusted_update_url(url: &str) -> bool {
     let Ok(parsed) = url::Url::parse(url) else {
         return false;
     };
@@ -213,8 +213,25 @@ pub fn is_trusted_url(url: &str) -> bool {
             | "release-assets.githubusercontent.com"
             | "github-releases.githubusercontent.com"
             | "selamusic.rifaldi.my.id"
-            | "www.youtube.com"
-            | "music.youtube.com"
+    )
+}
+
+pub fn is_trusted_url(url: &str) -> bool {
+    if is_trusted_update_url(url) {
+        return true;
+    }
+    let Ok(parsed) = url::Url::parse(url) else {
+        return false;
+    };
+    if parsed.scheme() != "https" {
+        return false;
+    }
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    matches!(
+        host.to_ascii_lowercase().as_str(),
+        "www.youtube.com" | "music.youtube.com"
     )
 }
 
@@ -228,7 +245,7 @@ struct AssetCandidate {
 fn select_asset(assets: &[AssetCandidate], for_android: bool) -> Option<AssetCandidate> {
     let trusted: Vec<&AssetCandidate> = assets
         .iter()
-        .filter(|a| is_trusted_url(&a.url))
+        .filter(|a| is_trusted_update_url(&a.url))
         .collect();
     if for_android {
         // Prefer universal or arm64 APK, otherwise any .apk
@@ -284,8 +301,14 @@ fn sanitize_notes(raw: &str) -> Option<String> {
 #[tauri::command]
 pub async fn check_app_update(app: tauri::AppHandle) -> Result<UpdateCheckResult, String> {
     let current_version = app.package_info().version.to_string();
+    check_app_update_core(current_version, cfg!(target_os = "android")).await
+}
+
+pub(crate) async fn check_app_update_core(
+    current_version: String,
+    for_android: bool,
+) -> Result<UpdateCheckResult, String> {
     let current_tuple = parse_semver(&current_version).unwrap_or((0, 0, 0));
-    let for_android = cfg!(target_os = "android");
 
     let client = crate::http_client();
     let ua = format!("SelaMusicPlayer/{current_version}");
@@ -425,16 +448,15 @@ pub fn update_download_progress() -> UpdateDownloadProgress {
     }
 }
 
-#[cfg(not(target_os = "android"))]
-#[tauri::command]
-pub async fn download_and_install_update(
+#[cfg(target_os = "android")]
+pub(crate) async fn download_apk_to_dir(
     download_url: String,
     version: String,
-    app: tauri::AppHandle,
-) -> Result<(), String> {
+    target_dir: std::path::PathBuf,
+) -> Result<String, String> {
     use tokio::io::AsyncWriteExt;
 
-    if !is_trusted_url(&download_url) {
+    if !is_trusted_update_url(&download_url) {
         return Err("URL pembaruan tidak berasal dari sumber resmi Sela.".into());
     }
     if DOWNLOAD_STAGE
@@ -469,13 +491,30 @@ pub async fn download_and_install_update(
     } else {
         safe_ver
     };
-    let ext = if download_url.to_ascii_lowercase().ends_with(".msi") {
-        "msi"
-    } else {
-        "exe"
-    };
-    let part_path = std::env::temp_dir().join(format!("sela-update-{safe_ver}.{ext}.part"));
-    let final_path = std::env::temp_dir().join(format!("sela-update-{safe_ver}.{ext}"));
+
+    tokio::fs::create_dir_all(&target_dir)
+        .await
+        .map_err(|e| format!("Gagal menyiapkan folder pembaruan: {e}"))?;
+    let part_path = target_dir.join(format!("sela-update-{safe_ver}.apk.part"));
+    let final_path = target_dir.join(format!("sela-update-{safe_ver}.apk"));
+
+    if let Ok(meta) = tokio::fs::metadata(&final_path).await {
+        if meta.is_file() && meta.len() >= 1024 * 100 {
+            let valid_zip = tokio::fs::read(&final_path)
+                .await
+                .ok()
+                .and_then(|bytes| bytes.get(0..4).map(|h| h == b"PK\x03\x04"))
+                .unwrap_or(false);
+            if valid_zip {
+                TOTAL_BYTES.store(meta.len(), Ordering::Relaxed);
+                DOWNLOADED_BYTES.store(meta.len(), Ordering::Relaxed);
+                DOWNLOAD_STAGE.store(STAGE_LAUNCHING, Ordering::SeqCst);
+                return Ok(final_path.to_string_lossy().into_owned());
+            } else {
+                let _ = tokio::fs::remove_file(&final_path).await;
+            }
+        }
+    }
 
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(600))
@@ -491,7 +530,7 @@ pub async fn download_and_install_update(
     if !resp.status().is_success() {
         return Err(format!("Server mengembalikan status HTTP {}.", resp.status()));
     }
-    if !is_trusted_url(resp.url().as_str()) {
+    if !is_trusted_update_url(resp.url().as_str()) {
         return Err("Pengalihan unduhan tidak berasal dari domain GitHub resmi.".into());
     }
 
@@ -507,6 +546,7 @@ pub async fn download_and_install_update(
         .await
         .map_err(|e| format!("Gagal membuat berkas sementara: {e}"))?;
     let mut downloaded = 0u64;
+    let mut header_buf: Vec<u8> = Vec::with_capacity(8);
     let mut header_checked = false;
 
     while let Some(chunk) = resp
@@ -514,12 +554,17 @@ pub async fn download_and_install_update(
         .await
         .map_err(|e| format!("Unduhan terputus: {e}"))?
     {
-        if !header_checked && ext == "exe" && chunk.len() >= 2 {
-            if &chunk[0..2] != b"MZ" {
-                let _ = tokio::fs::remove_file(&part_path).await;
-                return Err("File unduhan bukan installer Windows (.exe) yang valid.".into());
+        if !header_checked {
+            let need = 4usize.saturating_sub(header_buf.len());
+            let take = need.min(chunk.len());
+            header_buf.extend_from_slice(&chunk[..take]);
+            if header_buf.len() >= 4 {
+                if &header_buf[0..4] != b"PK\x03\x04" {
+                    let _ = tokio::fs::remove_file(&part_path).await;
+                    return Err("File unduhan bukan paket Android (.apk) yang valid.".into());
+                }
+                header_checked = true;
             }
-            header_checked = true;
         }
         downloaded += chunk.len() as u64;
         if downloaded > max_bytes {
@@ -535,7 +580,7 @@ pub async fn download_and_install_update(
     file.flush().await.map_err(|e| e.to_string())?;
     drop(file);
 
-    if downloaded < 1024 * 100 {
+    if downloaded < 1024 * 100 || !header_checked {
         let _ = tokio::fs::remove_file(&part_path).await;
         return Err("Berkas installer terlalu kecil atau rusak.".into());
     }
@@ -544,26 +589,266 @@ pub async fn download_and_install_update(
     tokio::fs::rename(&part_path, &final_path)
         .await
         .map_err(|e| format!("Gagal menyiapkan installer: {e}"))?;
+    DOWNLOAD_STAGE.store(STAGE_LAUNCHING, Ordering::SeqCst);
+    Ok(final_path.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+pub async fn download_and_install_update(
+    download_url: String,
+    version: String,
+    app: tauri::AppHandle,
+) -> Result<String, String> {
+    #[cfg(target_os = "android")]
+    use tauri::Manager;
+    use tokio::io::AsyncWriteExt;
+
+    if !is_trusted_update_url(&download_url) {
+        return Err("URL pembaruan tidak berasal dari sumber resmi Sela.".into());
+    }
+    if DOWNLOAD_STAGE
+        .compare_exchange(
+            STAGE_IDLE,
+            STAGE_DOWNLOADING,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        )
+        .is_err()
+    {
+        return Err("Proses unduhan pembaruan sedang berjalan.".into());
+    }
+    DOWNLOADED_BYTES.store(0, Ordering::Relaxed);
+    TOTAL_BYTES.store(0, Ordering::Relaxed);
+
+    struct ResetGuard;
+    impl Drop for ResetGuard {
+        fn drop(&mut self) {
+            DOWNLOAD_STAGE.store(STAGE_IDLE, Ordering::SeqCst);
+        }
+    }
+    let _guard = ResetGuard;
+
+    let safe_ver: String = version
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-' || *c == '_')
+        .take(32)
+        .collect();
+    let safe_ver = if safe_ver.is_empty() {
+        "latest".to_string()
+    } else {
+        safe_ver
+    };
+
+    #[cfg(target_os = "android")]
+    let ext = "apk";
+    #[cfg(not(target_os = "android"))]
+    let ext = if download_url.to_ascii_lowercase().ends_with(".msi") {
+        "msi"
+    } else {
+        "exe"
+    };
+
+    #[cfg(target_os = "android")]
+    let target_dir = {
+        let dir = app
+            .path()
+            .app_cache_dir()
+            .map_err(|e| format!("Gagal mengakses cache aplikasi: {e}"))?
+            .join("updates");
+        tokio::fs::create_dir_all(&dir)
+            .await
+            .map_err(|e| format!("Gagal menyiapkan folder pembaruan: {e}"))?;
+        dir
+    };
+    #[cfg(not(target_os = "android"))]
+    let target_dir = std::env::temp_dir();
+
+    let part_path = target_dir.join(format!("sela-update-{safe_ver}.{ext}.part"));
+    let final_path = target_dir.join(format!("sela-update-{safe_ver}.{ext}"));
+
+    // On Android, if the APK for this exact version is already cached & valid (e.g. right after
+    // granting "Install unknown apps" permission), launch the system installer immediately.
+    #[cfg(target_os = "android")]
+    let reuse_cached = {
+        if let Ok(meta) = tokio::fs::metadata(&final_path).await {
+            if meta.is_file() && meta.len() >= 1024 * 100 {
+                let valid_zip = tokio::fs::read(&final_path)
+                    .await
+                    .ok()
+                    .and_then(|bytes| bytes.get(0..4).map(|h| h == b"PK\x03\x04"))
+                    .unwrap_or(false);
+                if valid_zip {
+                    TOTAL_BYTES.store(meta.len(), Ordering::Relaxed);
+                    DOWNLOADED_BYTES.store(meta.len(), Ordering::Relaxed);
+                    true
+                } else {
+                    let _ = tokio::fs::remove_file(&final_path).await;
+                    false
+                }
+            } else {
+                false
+            }
+        } else {
+            false
+        }
+    };
+    #[cfg(not(target_os = "android"))]
+    let reuse_cached = false;
+
+    if !reuse_cached {
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(600))
+            .user_agent("SelaMusicPlayer/Updater")
+            .build()
+            .map_err(|e| e.to_string())?;
+
+        let mut resp = client
+            .get(&download_url)
+            .send()
+            .await
+            .map_err(|e| format!("Gagal mengunduh pembaruan: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Server mengembalikan status HTTP {}.", resp.status()));
+        }
+        if !is_trusted_update_url(resp.url().as_str()) {
+            return Err("Pengalihan unduhan tidak berasal dari domain GitHub resmi.".into());
+        }
+
+        let max_bytes = 350u64 * 1024 * 1024;
+        if let Some(len) = resp.content_length() {
+            if len > max_bytes {
+                return Err("Ukuran installer melebihi batas aman.".into());
+            }
+            TOTAL_BYTES.store(len, Ordering::Relaxed);
+        }
+
+        let mut file = tokio::fs::File::create(&part_path)
+            .await
+            .map_err(|e| format!("Gagal membuat berkas sementara: {e}"))?;
+        let mut downloaded = 0u64;
+        let mut header_buf: Vec<u8> = Vec::with_capacity(8);
+        let mut header_checked = false;
+
+        while let Some(chunk) = resp
+            .chunk()
+            .await
+            .map_err(|e| format!("Unduhan terputus: {e}"))?
+        {
+            if !header_checked {
+                let need = 4usize.saturating_sub(header_buf.len());
+                let take = need.min(chunk.len());
+                header_buf.extend_from_slice(&chunk[..take]);
+                if header_buf.len() >= 4 {
+                    let valid_magic = match ext {
+                        "exe" => &header_buf[0..2] == b"MZ",
+                        "msi" => &header_buf[0..4] == b"\xD0\xCF\x11\xE0",
+                        "apk" => &header_buf[0..4] == b"PK\x03\x04",
+                        _ => false,
+                    };
+                    if !valid_magic {
+                        let _ = tokio::fs::remove_file(&part_path).await;
+                        return Err(match ext {
+                            "apk" => "File unduhan bukan paket Android (.apk) yang valid.".into(),
+                            "msi" => "File unduhan bukan installer MSI yang valid.".into(),
+                            _ => "File unduhan bukan installer Windows (.exe) yang valid.".into(),
+                        });
+                    }
+                    header_checked = true;
+                }
+            }
+            downloaded += chunk.len() as u64;
+            if downloaded > max_bytes {
+                let _ = tokio::fs::remove_file(&part_path).await;
+                return Err("Ukuran unduhan melebihi batas aman.".into());
+            }
+            file.write_all(&chunk)
+                .await
+                .map_err(|e| format!("Gagal menulis installer: {e}"))?;
+            DOWNLOADED_BYTES.store(downloaded, Ordering::Relaxed);
+        }
+
+        file.flush().await.map_err(|e| e.to_string())?;
+        drop(file);
+
+        if downloaded < 1024 * 100 || !header_checked {
+            let _ = tokio::fs::remove_file(&part_path).await;
+            return Err("Berkas installer terlalu kecil atau rusak.".into());
+        }
+
+        let _ = tokio::fs::remove_file(&final_path).await;
+        tokio::fs::rename(&part_path, &final_path)
+            .await
+            .map_err(|e| format!("Gagal menyiapkan installer: {e}"))?;
+    }
 
     DOWNLOAD_STAGE.store(STAGE_LAUNCHING, Ordering::SeqCst);
 
+    #[cfg(target_os = "android")]
+    {
+        let status = crate::mobile::install_apk_update(&app, &final_path).await?;
+        return Ok(status);
+    }
+
     #[cfg(windows)]
     {
-        if ext == "msi" {
-            std::process::Command::new("msiexec")
-                .args(["/i", &final_path.to_string_lossy()])
-                .spawn()
-                .map_err(|e| format!("Gagal membuka installer MSI: {e}"))?;
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let current_exe = std::env::current_exe().unwrap_or_default();
+
+        // Launch silent in-place update + automatic relaunch of the new Sela version
+        // using env vars + -FilePath/-LiteralPath (100% immune to shell metacharacter injection).
+        let script = if ext == "msi" {
+            "Start-Sleep -Milliseconds 900; \
+             $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', $env:SELA_UPDATER_FILE, '/qb') -Wait -PassThru; \
+             if ($p.ExitCode -eq 0 -and $env:SELA_APP_EXE -and (Test-Path -LiteralPath $env:SELA_APP_EXE)) { \
+               Start-Process -FilePath $env:SELA_APP_EXE \
+             }; \
+             Remove-Item -LiteralPath $env:SELA_UPDATER_FILE -Force -ErrorAction SilentlyContinue"
         } else {
-            std::process::Command::new(&final_path)
-                .spawn()
-                .map_err(|e| format!("Gagal menjalankan installer: {e}"))?;
+            "Start-Sleep -Milliseconds 900; \
+             $p = Start-Process -FilePath $env:SELA_UPDATER_FILE -ArgumentList '/S' -Wait -PassThru; \
+             if ($p.ExitCode -eq 0 -and $env:SELA_APP_EXE -and (Test-Path -LiteralPath $env:SELA_APP_EXE)) { \
+               Start-Process -FilePath $env:SELA_APP_EXE \
+             }; \
+             Remove-Item -LiteralPath $env:SELA_UPDATER_FILE -Force -ErrorAction SilentlyContinue"
+        };
+
+        let spawned = std::process::Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                script,
+            ])
+            .env("SELA_UPDATER_FILE", &final_path)
+            .env("SELA_APP_EXE", &current_exe)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+
+        if spawned.is_err() {
+            // Fallback: directly run the installer if powershell is unavailable
+            if ext == "msi" {
+                std::process::Command::new("msiexec")
+                    .args(["/i", &final_path.to_string_lossy(), "/qb"])
+                    .spawn()
+                    .map_err(|e| format!("Gagal membuka installer MSI: {e}"))?;
+            } else {
+                std::process::Command::new(&final_path)
+                    .arg("/S")
+                    .spawn()
+                    .map_err(|e| format!("Gagal menjalankan installer: {e}"))?;
+            }
         }
     }
 
-    tokio::time::sleep(std::time::Duration::from_millis(450)).await;
-    app.exit(0);
-    Ok(())
+    #[cfg(not(target_os = "android"))]
+    {
+        tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+        app.exit(0);
+        Ok("installing".into())
+    }
 }
 
 #[cfg(not(target_os = "android"))]
@@ -574,10 +859,27 @@ pub async fn open_external_url(url: String) -> Result<(), String> {
     }
     #[cfg(windows)]
     {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", &url])
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::PCWSTR;
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+        let verb: Vec<u16> = OsStr::new("open").encode_wide().chain(Some(0)).collect();
+        let target: Vec<u16> = OsStr::new(&url).encode_wide().chain(Some(0)).collect();
+        let res = unsafe {
+            ShellExecuteW(
+                None,
+                PCWSTR(verb.as_ptr()),
+                PCWSTR(target.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if (res.0 as isize) <= 32 {
+            return Err("Gagal membuka tautan di browser.".into());
+        }
     }
     Ok(())
 }
@@ -646,6 +948,10 @@ mod tests {
         assert!(is_trusted_url("https://selamusic.rifaldi.my.id/version.json"));
         assert!(!is_trusted_url("http://github.com/muhammadrifaldi65/sela_music_player/releases"));
         assert!(!is_trusted_url("https://github.com/otheruser/evil/releases/download/v1/a.exe"));
+        assert!(is_trusted_update_url(
+            "https://github.com/muhammadrifaldi65/sela_music_player/releases/download/v0.2.1/Sela_0.2.1_x64-setup.exe"
+        ));
+        assert!(!is_trusted_update_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
         assert!(!is_trusted_url("https://evil.example.com/Sela.exe"));
     }
 

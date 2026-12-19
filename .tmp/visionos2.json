@@ -1,0 +1,24 @@
+{
+  "error": {
+    "code": 400,
+    "message": "Invalid value at 'context.client.client_form_factor' (type.googleapis.com/youtube.api.pfiinnertube.YoutubeApiInnertube.ClientInfo.ClientFormFactor), \"MOBILE\"",
+    "errors": [
+      {
+        "message": "Invalid value at 'context.client.client_form_factor' (type.googleapis.com/youtube.api.pfiinnertube.YoutubeApiInnertube.ClientInfo.ClientFormFactor), \"MOBILE\"",
+        "reason": "invalid"
+      }
+    ],
+    "status": "INVALID_ARGUMENT",
+    "details": [
+      {
+        "@type": "type.googleapis.com/google.rpc.BadRequest",
+        "fieldViolations": [
+          {
+            "field": "context.client.client_form_factor",
+            "description": "Invalid value at 'context.client.client_form_factor' (type.googleapis.com/youtube.api.pfiinnertube.YoutubeApiInnertube.ClientInfo.ClientFormFactor), \"MOBILE\""
+          }
+        ]
+      }
+    ]
+  }
+}

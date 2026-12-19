@@ -190,6 +190,13 @@ pub async fn music_home(
     region: Option<String>,
     store: tauri::State<'_, crate::Store>,
 ) -> Result<Vec<HomeShelf>, String> {
+    music_home_core(region, &store).await
+}
+
+pub(crate) async fn music_home_core(
+    region: Option<String>,
+    store: &crate::Store,
+) -> Result<Vec<HomeShelf>, String> {
     let resolved_region = match region {
         Some(r) => {
             let code = r.trim().to_ascii_uppercase();
@@ -230,7 +237,7 @@ pub async fn music_home(
             .ok()
             .and_then(|db| crate::ytm_auth::active_cookie(&db));
         let ytm_region = resolved_region.clone();
-        tauri::async_runtime::spawn(async move {
+        tokio::spawn(async move {
             if let Some(cookie) = ytm_cookie {
                 return crate::ytm_auth::fetch_personalized_home(&cookie, &ytm_region)
                     .await
@@ -241,12 +248,12 @@ pub async fn music_home(
     };
     let client_explore = client.clone();
     let region_explore = resolved_region.clone();
-    let explore_task = tauri::async_runtime::spawn(async move {
+    let explore_task = tokio::spawn(async move {
         browse(&client_explore, "FEmusic_explore", &region_explore, false).await
     });
     let client_chart = client.clone();
     let region_chart = resolved_region.clone();
-    let chart_task = tauri::async_runtime::spawn(async move {
+    let chart_task = tokio::spawn(async move {
         regional_trending_tracks(&client_chart, &region_chart).await
     });
     let explore_res = explore_task.await.map_err(|e| e.to_string())?;

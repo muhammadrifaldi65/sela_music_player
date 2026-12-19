@@ -7,24 +7,20 @@
 
   const HIGHLIGHTS: { title: string; desc: string }[] = [
     {
-      title: "Engine Baru Svelte 5 + Login Akun YouTube Music (Desktop & Android)",
-      desc: "Antarmuka jauh lebih ringan dan mulus dengan login akun YouTube Music asli, sinkronisasi otomatis Lagu Disukai & Playlist, sapaan waktu personal, dan algoritma rekomendasi penuh.",
+      title: "Streaming Multi-Source Lossless (FLAC / ALAC / JioSaavn 320k) & WASAPI Exclusive",
+      desc: "Upgrade otomatis dari algoritma YouTube Music ke Lossless FLAC Addon atau JioSaavn 320 kbps secara instan di balik layar, lengkap dengan Stream Switcher dan WASAPI Exclusive Bit-Perfect untuk DAC.",
     },
     {
-      title: "Now Playing Borderless, Layar Penuh Lirik & Lirik Per-Kata",
-      desc: "Lirik menyatu mulus ke latar belakang, mode Layar Penuh Lirik dengan efek highlight berjalan 60fps, sumber lirik Netease & LyricsPlus per-kata, serta tab khusus Pemutar / Lirik / Antrean di Android.",
+      title: "Tema Apple Liquid Glass & Animated Album Canvas",
+      desc: "Tema kaca cair bening berkilau dengan kilau specular ala Apple Music di Desktop & Android, ditambah sampul album bergerak (Animated Album Canvas) di layar Sedang Diputar.",
     },
     {
-      title: "MiniPlayer Dua Mode & Kustomisasi Discord Rich Presence",
-      desc: "MiniPlayer Full dengan lirik live & mode Compact ringkas, plus pengaturan tampilan kartu Discord Rich Presence lengkap dengan pratinjau langsung.",
+      title: "Dengar Bareng (Listen Together + Discord Party) & Remote HP Wi-Fi",
+      desc: "Sinkronkan musik real-time antar Desktop & Android lengkap dengan status Discord Party, obrolan & reaksi ikon vektor, serta kontrol pemutar PC langsung dari browser HP via QR Code & PIN.",
     },
     {
-      title: "Pemutaran Latar Belakang Android Gapless & Auto-Update GitHub",
-      desc: "Transisi antar lagu di Android saat layar terkunci kini gapless lewat ExoPlayer playlist queueing, ditambah perbaikan deteksi otomatis rilis GitHub.",
-    },
-    {
-      title: "Fitur Windows Native, Preset Reverb & Blokir Lagu/Artis",
-      desc: "Kontrol tombol Taskbar Windows, cegah tidur saat memutar, jeda otomatis saat aplikasi lain berbunyi, saran pencarian cepat, Reverb & preset Slowed+Reverb/Nightcore.",
+      title: "AutoMix Transisi Pintar & Rombak Total Android Native (Jetpack Compose)",
+      desc: "Kurva transisi equal-power S-curve seperti DJ, Now Playing Android Full-Bleed estetik dengan blur kabut halus, animasi lirik kinetik halus, serta bar navigasi kaca yang bisa digeser mulus.",
     },
   ];
 

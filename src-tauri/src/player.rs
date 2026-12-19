@@ -59,12 +59,30 @@ impl Player {
                 ("idle", "yes"),
                 ("keep-open", "no"),
                 ("audio-display", "no"),
+                ("ytdl", "no"),
+                ("cache", "yes"),
+                ("cache-pause-initial", "no"),
+                ("audio-buffer", "0.15"),
+                ("network-timeout", "20"),
+                (
+                    "demuxer-lavf-o",
+                    "reconnect=1,reconnect_streamed=1,reconnect_delay_max=3,protocol_whitelist=file,http,https,tcp,tls,crypto,data",
+                ),
+                ("audio-exclusive", "no"),
+                ("audio-spdif", ""),
+                ("audio-client-name", "Sela"),
+                ("audio-stream-silence", "no"),
+                ("audio-fallback-to-null", "yes"),
             ] {
                 let n = CString::new(name).unwrap();
                 let v = CString::new(value).unwrap();
-                if set(handle, n.as_ptr(), v.as_ptr()) < 0 {
-                    return Err("Opsi pemutar ditolak".into());
-                }
+                let _ = set(handle, n.as_ptr(), v.as_ptr());
+            }
+            #[cfg(windows)]
+            {
+                let n = CString::new("ao").unwrap();
+                let v = CString::new("wasapi").unwrap();
+                let _ = set(handle, n.as_ptr(), v.as_ptr());
             }
             if let Some(surface) = surface {
                 let value = CString::new(surface.to_string()).unwrap();

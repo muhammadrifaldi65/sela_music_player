@@ -22,9 +22,11 @@ pub struct LyricState {
     resolved_provider: Option<String>,
     providers: Vec<ProviderState>,
 }
-const PROVIDERS: [(&str, &str); 4] = [
+const PROVIDERS: [(&str, &str); 6] = [
     ("lrclib", "LRCLIB"),
     ("lyricsplus", "LyricsPlus"),
+    ("betterlyrics", "BetterLyrics"),
+    ("simpmusic", "SimpMusic"),
     ("netease", "Netease"),
     ("kugou", "KuGou"),
 ];
@@ -148,9 +150,11 @@ impl Cache {
     #[cfg(test)]
     fn finish(&mut self, id: &str, generation: u64, result: Result<Vec<Value>, String>, now: Instant) -> bool {
         let accepted = self.finish_provider(id, generation, "lrclib", result, now);
-        self.finish_provider(id, generation, "lyricsplus", Ok(vec![]), now);
-        self.finish_provider(id, generation, "netease", Ok(vec![]), now);
-        self.finish_provider(id, generation, "kugou", Ok(vec![]), now);
+        for (prov, _) in PROVIDERS {
+            if prov != "lrclib" {
+                self.finish_provider(id, generation, prov, Ok(vec![]), now);
+            }
+        }
         accepted
     }
 }
@@ -300,13 +304,18 @@ fn launch(track_id: &str, generation: u64, only: Option<&str>) {
     for (provider, _) in PROVIDERS {
         if only.is_some_and(|only| only != provider) { continue; }
         let (id, title, artist) = (track_id.to_string(), entry.title.clone(), entry.artist.clone());
-        tauri::async_runtime::spawn(async move {
+        let fut = async move {
             let result = if valid_metadata(&title, &artist) {
                 tokio::time::timeout(Duration::from_secs(45), search_provider(provider, &title, &artist))
                     .await.unwrap_or_else(|_| Err("timeout".into()))
             } else { Err("metadata".into()) };
             CACHE.lock().unwrap_or_else(|e| e.into_inner()).finish_provider(&id, generation, provider, result, Instant::now());
-        });
+        };
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(fut);
+        } else {
+            tauri::async_runtime::spawn(fut);
+        }
     }
 }
 fn valid_metadata(title: &str, artist: &str) -> bool {
@@ -424,6 +433,8 @@ async fn search_provider(provider: &str, title: &str, artist: &str) -> Result<Ve
         "lrclib" => search(title, artist).await,
         "kugou" => search_kugou(title, artist).await,
         "netease" => search_netease(title, artist).await,
+        "betterlyrics" => search_better_lyrics(title, artist).await,
+        "simpmusic" => search_simpmusic(title, artist).await,
         "lyricsplus" => {
             let value = match provider_json(
                 "https://lyricsplus.binimum.org/v2/lyrics/get",
@@ -504,6 +515,81 @@ fn lyricsplus_result(value: &Value) -> Result<Vec<Value>, String> {
         "wordLines": if word_lines.is_empty() { Value::Null } else { Value::Array(word_lines) },
         "instrumental": false
     })])
+}
+
+async fn search_better_lyrics(title: &str, artist: &str) -> Result<Vec<Value>, String> {
+    let val = provider_json(
+        "https://lyrics-api.boidu.dev/getLyrics",
+        &[("s", title), ("a", artist)],
+    )
+    .await?;
+    if val.is_null() {
+        return Ok(vec![]);
+    }
+    if let Some(ttml_or_lrc) = val["syncedLyrics"]
+        .as_str()
+        .or_else(|| val["lrc"].as_str())
+        .filter(|s| has_timestamps(s))
+    {
+        return Ok(vec![serde_json::json!({
+            "trackName": title,
+            "artistName": artist,
+            "syncedLyrics": ttml_or_lrc,
+            "plainLyrics": val["plainLyrics"].as_str().unwrap_or(""),
+            "instrumental": false
+        })]);
+    }
+    if let Some(lines) = val["lyrics"].as_array() {
+        let mut lrc = String::new();
+        let mut plain = String::new();
+        for l in lines {
+            let Some(text) = l["text"].as_str().or_else(|| l["words"].as_str()).filter(|s| !s.trim().is_empty()) else { continue; };
+            if !plain.is_empty() { plain.push('\n'); }
+            plain.push_str(text);
+            if let Some(ms) = l["startTimeMs"].as_str().and_then(|s| s.parse::<f64>().ok()).or_else(|| l["time"].as_f64()) {
+                let cs = (ms / 10.0).round() as u64;
+                use std::fmt::Write;
+                let _ = writeln!(lrc, "[{:02}:{:02}.{:02}]{}", cs / 6000, cs / 100 % 60, cs % 100, text);
+            }
+        }
+        if !plain.is_empty() {
+            return Ok(vec![serde_json::json!({
+                "trackName": title,
+                "artistName": artist,
+                "syncedLyrics": if has_timestamps(&lrc) { Some(lrc) } else { None },
+                "plainLyrics": plain,
+                "instrumental": false
+            })]);
+        }
+    }
+    Ok(vec![])
+}
+
+async fn search_simpmusic(title: &str, artist: &str) -> Result<Vec<Value>, String> {
+    let val = provider_json(
+        "https://api-lyrics.simpmusic.org/v1/search",
+        &[("q", &format!("{title} {artist}"))],
+    )
+    .await?;
+    let arr = val["data"].as_array().or_else(|| val.as_array());
+    let Some(items) = arr else { return Ok(vec![]); };
+    let mut out = Vec::new();
+    for item in items.iter().take(4) {
+        let synced = item["syncedLyrics"].as_str().filter(|s| has_timestamps(s));
+        let plain = item["plainLyrics"].as_str().filter(|s| !s.trim().is_empty());
+        if synced.is_none() && plain.is_none() {
+            continue;
+        }
+        out.push(serde_json::json!({
+            "trackName": item["title"].as_str().unwrap_or(title),
+            "artistName": item["artistName"].as_str().or_else(|| item["artist"].as_str()).unwrap_or(artist),
+            "duration": item["durationSeconds"].as_f64().or_else(|| item["duration"].as_f64()),
+            "syncedLyrics": synced,
+            "plainLyrics": plain.unwrap_or(""),
+            "instrumental": false
+        }));
+    }
+    Ok(out)
 }
 
 async fn search_netease(title: &str, artist: &str) -> Result<Vec<Value>, String> {

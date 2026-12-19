@@ -2,8 +2,9 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { errorText, t } from "./i18n.svelte";
-  import { playTrack, type Entry, type Track } from "./playback.svelte";
+  import { playTrack, playback, type Entry, type Track } from "./playback.svelte";
   import { showToast } from "./toast.svelte";
+  import { askConfirm } from "./confirmStore.svelte";
 
   type OfflineTrack = {
     id: string;
@@ -83,13 +84,15 @@
 
   async function clearAllOffline() {
     if (!library.items.length) return;
-    if (
-      !confirm(
-        t("Hapus semua {count} lagu offline dari perangkat ini?", {
-          count: library.items.length,
-        }),
-      )
-    ) {
+    const ok = await askConfirm({
+      title: t("Hapus semua unduhan offline"),
+      message: t("Hapus semua {count} lagu offline dari perangkat ini?", {
+        count: library.items.length,
+      }),
+      confirmLabel: t("Hapus semua"),
+      danger: true,
+    });
+    if (!ok) {
       return;
     }
     try {
@@ -166,7 +169,7 @@
         {#if library.items.length > 0}
           <button
             type="button"
-            class="sleep-cancel-btn"
+            class="danger"
             onclick={() => void clearAllOffline()}
           >
             {t("Hapus semua")}
@@ -211,8 +214,21 @@
           title: item.title,
           channel: item.channel,
         }}
-        <li class="collection-track-row">
-          <span class="collection-track-index">{idx + 1}</span>
+        {@const isPlaying = (playback.current?.track.id ?? playback.state?.track?.id) === item.id}
+        <li class="collection-track-row" class:is-playing={isPlaying}>
+          <span class="collection-track-index">
+            {#if isPlaying}
+              <span
+                class="sela-eq-bars"
+                class:is-paused={Boolean(playback.state?.paused)}
+                aria-hidden="true"
+              >
+                <i></i><i></i><i></i>
+              </span>
+            {:else}
+              {idx + 1}
+            {/if}
+          </span>
           <button
             type="button"
             class="collection-track-play"

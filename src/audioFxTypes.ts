@@ -5,8 +5,10 @@ export type AudioEffects = {
   normalize: boolean;
   speed: number;
   crossfadeSecs?: number;
-  audioQuality?: "saver" | "standard" | "highest";
+  audioQuality?: "saver" | "standard" | "highest" | "lossless";
   directAudio?: boolean;
+  wasapiExclusive?: boolean;
+  automix?: boolean;
   vocalRemover?: boolean;
   pitchSemitones?: number;
   studioClarity?: boolean;

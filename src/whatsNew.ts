@@ -1,4 +1,4 @@
-export const WHATS_NEW_VERSION = "0.4.0";
+export const WHATS_NEW_VERSION = "0.5.0";
 const SEEN_KEY = "sela.whatsNew.seen";
 
 export function shouldShowWhatsNew(): boolean {

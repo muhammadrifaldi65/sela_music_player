@@ -555,7 +555,7 @@
   }
 }
 
-/* Aesthetic Floating Kinetic Synced Lyrics */
+/* Aesthetic Floating Kinetic Synced Lyrics (Zero-reflow GPU transform, no blur thrash) */
 .lyric {
   display: block;
   width: 100%;
@@ -567,57 +567,47 @@
   padding: 6px 12px;
   margin: 0 -12px 22px;
   font-family: var(--font-headline);
-  font-size: clamp(21px, 2vw, 27px);
-  line-height: 1.32;
+  font-size: clamp(24px, 2.3vw, 31px);
+  line-height: 1.28;
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   color: rgba(255, 255, 255, 0.56);
   opacity: 0.42;
   overflow-wrap: anywhere;
   transform-origin: left center;
-  transform: scale(0.98) translateY(0);
-  will-change: transform, opacity, filter;
+  transform: scale(0.92);
   transition:
-    transform 480ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 360ms ease,
-    filter 380ms ease,
-    color 240ms ease,
-    background 180ms ease;
+    transform 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 300ms ease,
+    background-color 160ms ease;
 }
 
 .lyric[data-distance="1"] {
-  opacity: 0.58;
-  filter: blur(0.3px);
-  transform: scale(0.99) translateY(0);
+  opacity: 0.54;
+  transform: scale(0.94);
 }
 
 .lyric[data-distance="2"] {
-  opacity: 0.36;
-  filter: blur(0.75px);
-  transform: scale(0.98) translateY(0);
+  opacity: 0.34;
+  transform: scale(0.92);
 }
 
 .lyric[data-distance="3"],
 .lyric[data-distance="4"] {
-  opacity: 0.22;
-  filter: blur(1.25px);
-  transform: scale(0.97) translateY(0);
+  opacity: 0.2;
+  transform: scale(0.9);
 }
 
 .lyric[data-state="past"] {
-  transform: scale(0.975) translateY(-3px);
+  transform: scale(0.92);
 }
 
 .lyric.active {
-  font-size: clamp(28px, 2.7vw, 37px);
-  line-height: 1.2;
   font-weight: 800;
-  letter-spacing: -0.03em;
   color: #ffffff;
   opacity: 1;
-  filter: blur(0px);
-  transform: scale(1.015) translateY(0);
-  text-shadow: 0 6px 32px rgba(255, 255, 255, 0.22);
+  transform: scale(1.05);
+  text-shadow: none;
 }
 
 /* Instant clarity when hovering/browsing lyrics to seek */
@@ -874,6 +864,7 @@
 }
 
 :root[data-platform="android"] .expanded-columns.is-mobile-tab-lyrics,
+:root[data-platform="android"] .expanded-columns.is-mobile-tab-comments,
 :root[data-platform="android"] .expanded-columns.is-mobile-tab-queue {
   justify-content: flex-start;
 }
@@ -972,7 +963,7 @@
   flex-shrink: 0;
   margin-top: 10px;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
   padding: 4px;
   border-radius: 9999px;
@@ -1126,20 +1117,14 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .expanded-player.is-entering,
-  .expanded-player.is-closing,
-  .lyric-interlude span {
-    animation: none;
-  }
-  .lyric {
-    transition: none;
-    filter: none !important;
-    transform: none !important;
-  }
+:root[data-animations="false"] .expanded-player.is-entering,
+:root[data-animations="false"] .expanded-player.is-closing,
+:root[data-animations="false"] .lyric-interlude span {
+  animation: none;
 }
 
 :root[data-animations="false"] .lyric {
+  transition: none;
   filter: none !important;
   transform: none !important;
 }
@@ -1358,20 +1343,26 @@
 
 .lyric-words {
   display: inline;
+  text-shadow: none;
 }
 
 .lyric-word {
   display: inline;
-  color: rgba(255, 255, 255, 0.36);
-  transition: color 90ms linear;
+  color: rgba(255, 255, 255, 0.38);
+  text-shadow: none;
+  transition: none;
 }
 
 .lyric-word.is-singing {
-  background: linear-gradient(
+  background-image: linear-gradient(
     90deg,
-    #ffffff var(--wp, 0%),
-    rgba(255, 255, 255, 0.36) calc(var(--wp, 0%) + 12%)
+    #ffffff 0%,
+    #ffffff 46%,
+    rgba(255, 255, 255, 0.38) 54%,
+    rgba(255, 255, 255, 0.38) 100%
   );
+  background-size: 220% 100%;
+  background-position: calc(100% - var(--wp, 0%)) 0;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -1408,12 +1399,13 @@
 .fs-lyrics-overlay {
   position: fixed;
   inset: 0;
-  width: 100vw;
-  height: 100vh;
-  min-height: 100dvh;
+  width: 100%;
+  height: 100%;
+  min-height: 100%;
   z-index: 132;
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
   padding: max(18px, env(safe-area-inset-top)) clamp(22px, 4vw, 56px)
     max(22px, env(safe-area-inset-bottom));
   isolation: isolate;
@@ -2355,10 +2347,7 @@
   filter: blur(0px);
   color: #ffffff;
   transform: scale(1.045) translateY(0);
-  text-shadow:
-    0 0 calc(20px + var(--beat, 0) * 24px) rgba(255, 255, 255, 0.38),
-    0 0 calc(42px + var(--beat, 0) * 34px) color-mix(in srgb, var(--c1, #76341a) 50%, transparent),
-    0 8px 34px rgba(0, 0, 0, 0.45);
+  text-shadow: none;
 }
 
 /* Instant clarity when hovering or manually browsing lyrics */
@@ -2377,11 +2366,16 @@
 
 .fs-lyric-sweep {
   display: inline;
+  text-shadow: none;
   background-image: linear-gradient(
     90deg,
-    #ffffff var(--lp, 0%),
-    rgba(255, 255, 255, 0.62) calc(var(--lp, 0%) + 14%)
+    #ffffff 0%,
+    #ffffff 46%,
+    rgba(255, 255, 255, 0.56) 54%,
+    rgba(255, 255, 255, 0.56) 100%
   );
+  background-size: 220% 100%;
+  background-position: calc(100% - var(--lp, 0%)) 0;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -2389,30 +2383,33 @@
 
 .fs-lyric-words {
   display: inline;
+  text-shadow: none;
 }
 
 .fs-lyric-word {
-  display: inline-block;
-  white-space: pre-wrap;
-  color: rgba(255, 255, 255, 0.42);
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), color 180ms ease;
+  display: inline;
+  color: rgba(255, 255, 255, 0.4);
+  text-shadow: none;
+  transition: none;
 }
 
 .fs-lyric-word.is-singing {
   background-image: linear-gradient(
     90deg,
-    #ffffff var(--wp, 0%),
-    rgba(255, 255, 255, 0.42) calc(var(--wp, 0%) + 12%)
+    #ffffff 0%,
+    #ffffff 46%,
+    rgba(255, 255, 255, 0.4) 54%,
+    rgba(255, 255, 255, 0.4) 100%
   );
+  background-size: 220% 100%;
+  background-position: calc(100% - var(--wp, 0%)) 0;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  transform: translateY(-1.5px);
 }
 
 .fs-lyric-word.is-sung {
   color: #ffffff;
-  text-shadow: 0 4px 24px rgba(255, 255, 255, 0.24);
 }
 
 .fs-lyric-word.is-bg {
@@ -2601,14 +2598,19 @@
 /* Responsive Tablet & Mobile Layout */
 @media (max-width: 900px) {
   .fs-lyrics-overlay {
-    padding: max(14px, env(safe-area-inset-top)) 18px
+    padding: max(14px, env(safe-area-inset-top), var(--sela-safe-top, 14px)) 16px
       max(18px, env(safe-area-inset-bottom));
+  }
+
+  .fs-floating-bar {
+    flex-wrap: wrap;
+    row-gap: 10px;
   }
 
   .fs-stage-grid {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
-    gap: 16px;
+    gap: 14px;
     align-items: stretch;
   }
 
@@ -2616,7 +2618,7 @@
     width: 100%;
     max-width: 520px;
     display: grid;
-    grid-template-columns: 62px minmax(0, 1fr);
+    grid-template-columns: 64px minmax(0, 1fr);
     grid-template-areas:
       "art meta"
       "scrubber scrubber"
@@ -2627,11 +2629,39 @@
 
   .fs-art-frame {
     grid-area: art;
-    width: 62px;
-    height: 62px;
+    width: 64px;
+    height: 64px;
     margin: 0;
     border-radius: 12px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+  }
+
+  .fs-vinyl-stage {
+    grid-area: art;
+    width: 64px;
+    height: 64px;
+    margin: 0;
+    padding: 0;
+  }
+
+  .fs-vinyl-disc {
+    width: 64px;
+    height: 64px;
+    border-width: 1px;
+  }
+
+  .fs-vinyl-label {
+    width: 26px;
+    height: 26px;
+  }
+
+  .fs-vinyl-spindle {
+    width: 6px;
+    height: 6px;
+  }
+
+  .fs-vinyl-arm {
+    display: none;
   }
 
   .fs-track-row {
@@ -2666,7 +2696,7 @@
   }
 
   .fs-lyrics-stage {
-    padding: 48px 6px 110px 6px;
+    padding: 40px 6px 96px 6px;
   }
 
   .fs-lyric-line {
@@ -2683,6 +2713,15 @@
     order: 3;
     width: 100%;
     justify-content: center;
+    padding: 4px;
+    gap: 4px;
+  }
+
+  .fs-preset-chip {
+    flex: 1;
+    text-align: center;
+    padding: 6px 8px;
+    font-size: 12px;
   }
 
   .fs-glass-btn span {
@@ -2690,12 +2729,10 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .fs-vinyl-disc {
-    animation: none !important;
-  }
-  .fs-lyric-line,
-  .fs-art-frame {
-    transition: opacity 180ms ease;
-  }
+:root[data-animations="false"] .fs-vinyl-disc {
+  animation: none !important;
+}
+:root[data-animations="false"] .fs-lyric-line,
+:root[data-animations="false"] .fs-art-frame {
+  transition: opacity 180ms ease;
 }

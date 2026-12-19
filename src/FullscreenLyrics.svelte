@@ -1,7 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
-  import { getCurrentWindow } from "@tauri-apps/api/window";
   import {
     changePlayback,
     playback,
@@ -50,7 +49,6 @@
 
   let desktop = $state(document.documentElement.dataset.platform !== "android");
   let osFullscreen = $state(false);
-  let wasMaximizedBeforeFs = false;
   let showTranslate = $state(false);
   let translating = $state(false);
   let translatedLines = $state<
@@ -156,7 +154,19 @@
     } catch {
       // ignore
     }
+    window.dispatchEvent(new CustomEvent("sela-fs-preset-changed", { detail: next }));
   }
+
+  $effect(() => {
+    const onPresetSync = (ev: Event) => {
+      const next = (ev as CustomEvent<string>).detail;
+      if (next === "aurora" || next === "vinyl" || next === "oled" || next === "crt") {
+        preset = next;
+      }
+    };
+    window.addEventListener("sela-fs-preset-changed", onPresetSync);
+    return () => window.removeEventListener("sela-fs-preset-changed", onPresetSync);
+  });
 
   function cyclePreset() {
     const idx = PRESETS.findIndex((p) => p.id === preset);
@@ -253,9 +263,10 @@
     };
   });
 
-  // Poll real-time libmpv audio telemetry (~24fps) when open & playing on desktop
+  // Poll real-time libmpv audio telemetry (~24fps) on desktop;
+  // on Android, feed a subtle organic pulse so Aurora/Vinyl/OLED/CRT breathe smoothly.
   $effect(() => {
-    if (!open || paused || !desktop) {
+    if (!open || paused) {
       liveAudio.energy = 0;
       liveAudio.bass = 0;
       liveAudio.treble = 0;
@@ -265,6 +276,24 @@
       return;
     }
     let alive = true;
+    if (!desktop) {
+      let ph = 0;
+      const timer = window.setInterval(() => {
+        if (!alive) return;
+        ph += 0.16;
+        const b = 0.24 + 0.18 * Math.max(0, Math.sin(ph * 1.45)) + 0.1 * Math.max(0, Math.sin(ph * 2.9));
+        const e = 0.28 + 0.16 * Math.sin(ph * 0.9 + 0.6) + 0.08 * Math.cos(ph * 2.1);
+        const tr = 0.22 + 0.14 * Math.abs(Math.sin(ph * 1.8 + 1.2));
+        liveAudio.energy = Math.max(0.12, Math.min(0.75, e));
+        liveAudio.bass = Math.max(0.12, Math.min(0.72, b));
+        liveAudio.treble = Math.max(0.1, Math.min(0.65, tr));
+        liveAudio.peak = b > 0.44 ? 0.45 : 0.12;
+      }, 60);
+      return () => {
+        alive = false;
+        clearInterval(timer);
+      };
+    }
     let inFlight = false;
     const poll = () => {
       if (!alive || inFlight) return;
@@ -407,17 +436,40 @@
     return () => cancelAnimationFrame(raf);
   });
 
-  // Smooth 60fps clock for fluid word-by-word, interlude dots, and line-sweep progress
+  // Smooth monotonic 60fps clock for fluid word-by-word, interlude dots, and line-sweep progress
+  let lastFsTrackId: string | null = null;
+  let lastFsPolled = 0;
   $effect(() => {
     if (!open) return;
     ensureFeedbackLoaded();
+    const tid = track?.id ?? null;
     const base = polledPos;
-    smoothPos = base;
-    if (paused) return;
+    const isPaused = paused;
+    const changed = tid !== lastFsTrackId;
+    lastFsTrackId = tid;
+
+    if (isPaused) {
+      smoothPos = base;
+      lastFsPolled = base;
+      return;
+    }
+
+    const current = untrack(() => smoothPos);
+    const drift = base - current;
+    const startPos =
+      changed || Math.abs(drift) > 0.45 || base < lastFsPolled - 0.35 ? base : current;
+    lastFsPolled = base;
+    smoothPos = startPos;
+
+    const rate =
+      changed || Math.abs(drift) > 0.45
+        ? 1
+        : Math.max(0.92, Math.min(1.08, 1 + drift * 0.45));
+
     const anchor = performance.now();
     let raf = 0;
     const tick = () => {
-      smoothPos = base + (performance.now() - anchor) / 1000;
+      smoothPos = startPos + ((performance.now() - anchor) / 1000) * rate;
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -546,20 +598,30 @@
     panel.scrollTo({
       top: Math.max(0, top),
       behavior:
-        instant || matchMedia("(prefers-reduced-motion: reduce)").matches
+        instant || document.documentElement.dataset.animations === "false"
           ? "auto"
           : "smooth",
     });
   }
 
+  let didFsInitialScroll = false;
   $effect(() => {
-    if (!open) return;
+    if (!open) {
+      didFsInitialScroll = false;
+      return;
+    }
     const _idx = activeIndex;
     const _gap = Boolean(gapInterlude);
     const _mode = layoutMode;
+    const _len = lines.length;
     if (userScrolling) return;
-    if (_idx < 0 && !introInterlude) return;
-    requestAnimationFrame(() => scrollToActive(false));
+    if (_len === 0 || (_idx < 0 && !introInterlude)) return;
+    const instant = !didFsInitialScroll;
+    const raf = requestAnimationFrame(() => {
+      scrollToActive(instant);
+      didFsInitialScroll = true;
+    });
+    return () => cancelAnimationFrame(raf);
   });
 
   function handleUserScroll() {
@@ -652,16 +714,7 @@
       window.removeEventListener("keydown", onKey, true);
       if (untrack(() => osFullscreen)) {
         osFullscreen = false;
-        const win = getCurrentWindow();
-        void win
-          .setFullscreen(false)
-          .then(() => {
-            if (wasMaximizedBeforeFs) {
-              wasMaximizedBeforeFs = false;
-              return win.maximize();
-            }
-          })
-          .catch(() => {});
+        void invoke("set_true_fullscreen", { enabled: false }).catch(() => {});
       }
     };
   });
@@ -669,21 +722,8 @@
   async function toggleOsFullscreen() {
     if (!desktop) return;
     try {
-      const win = getCurrentWindow();
       const next = !osFullscreen;
-      if (next) {
-        wasMaximizedBeforeFs = await win.isMaximized().catch(() => false);
-        if (wasMaximizedBeforeFs) {
-          await win.unmaximize().catch(() => {});
-        }
-        await win.setFullscreen(true);
-      } else {
-        await win.setFullscreen(false);
-        if (wasMaximizedBeforeFs) {
-          wasMaximizedBeforeFs = false;
-          await win.maximize().catch(() => {});
-        }
-      }
+      await invoke("set_true_fullscreen", { enabled: next });
       osFullscreen = next;
     } catch {
       // ignore
@@ -693,12 +733,7 @@
   async function closeStage() {
     if (osFullscreen && desktop) {
       osFullscreen = false;
-      const win = getCurrentWindow();
-      await win.setFullscreen(false).catch(() => {});
-      if (wasMaximizedBeforeFs) {
-        wasMaximizedBeforeFs = false;
-        await win.maximize().catch(() => {});
-      }
+      await invoke("set_true_fullscreen", { enabled: false }).catch(() => {});
     }
     onClose();
   }
@@ -728,7 +763,10 @@
   function seekToLine(time: number) {
     userScrolling = false;
     clearTimeout(userScrollTimer);
-    void invoke("seek", { seconds: Math.max(0, time + lyricOffset) }).catch(() => {});
+    const target = Math.max(0, time + lyricOffset);
+    smoothPos = target;
+    lastFsPolled = target;
+    void invoke("seek", { seconds: target }).catch(() => {});
   }
 
   function clock(secs: number) {
@@ -802,94 +840,41 @@
 
     <!-- Floating Minimal Top Bar (Auto-fades when idle) -->
     <header class="fs-floating-bar">
-      <div class="fs-floating-brand">
-        <SelaIcon size={18} />
-        <span>Sela</span>
-        {#if preset === "crt"}
-          <span class="fs-crt-hud">{paused ? "PAUSE ❚❚" : "PLAY ▶"}</span>
-        {:else if audioInfo?.lossless}
-          <span class="fs-quality-pill">Lossless</span>
-        {:else if audioInfo?.codec}
-          <span class="fs-quality-pill">{audioInfo.codec.toUpperCase()}</span>
-        {/if}
-      </div>
+      {#if !osFullscreen}
+        <div class="fs-floating-brand">
+          <SelaIcon size={18} />
+          <span>Sela</span>
+          {#if preset === "crt"}
+            <span class="fs-crt-hud">{paused ? "PAUSE ❚❚" : "PLAY ▶"}</span>
+          {:else if audioInfo?.lossless}
+            <span class="fs-quality-pill">Lossless</span>
+          {:else if audioInfo?.codec}
+            <span class="fs-quality-pill">{audioInfo.codec.toUpperCase()}</span>
+          {/if}
+        </div>
+      {:else}
+        <div></div>
+      {/if}
 
-      <!-- Visual Theme Preset Switcher (V) -->
-      <div class="fs-preset-bar" role="group" aria-label={t("Preset visual")}>
-        {#each PRESETS as item (item.id)}
-          <button
-            type="button"
-            class={`fs-preset-chip ${preset === item.id ? "is-active" : ""}`}
-            aria-pressed={preset === item.id}
-            title={`${item.label} (V)`}
-            onclick={() => setPreset(item.id)}
-          >
-            {item.label}
-          </button>
-        {/each}
-      </div>
-
-      <div class="fs-floating-actions">
-        {#if lines.length > 0 || plainLyrics.trim()}
-          <button
-            type="button"
-            class={`fs-glass-btn ${showTranslate ? "is-active" : ""}`}
-            aria-pressed={showTranslate}
-            title={`${t("Terjemahan")} (T)`}
-            onclick={() => (showTranslate = !showTranslate)}
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="m5 8 6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6" />
-            </svg>
-            <span>{translating ? t("Menerjemahkan…") : t("Terjemahan")}</span>
-          </button>
-        {/if}
-
-        {#if lines.length > 0}
-          <div class="fs-offset-anchor">
+      <!-- Visual Theme Preset Switcher (hidden while in OS Fullscreen for pure immersion) -->
+      {#if !osFullscreen}
+        <div class="fs-preset-bar" role="group" aria-label={t("Preset visual")}>
+          {#each PRESETS as item (item.id)}
             <button
               type="button"
-              class={`fs-glass-btn ${lyricOffset !== 0 || showOffsetControl ? "is-active" : ""}`}
-              aria-expanded={showOffsetControl}
-              title={t("Sinkronisasi lirik")}
-              onclick={() => (showOffsetControl = !showOffsetControl)}
+              class={`fs-preset-chip ${preset === item.id ? "is-active" : ""}`}
+              aria-pressed={preset === item.id}
+              title={`${item.label} (V)`}
+              onclick={() => setPreset(item.id)}
             >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="9" />
-                <path d="M12 7v5l3 2" />
-              </svg>
-              {#if lyricOffset !== 0}
-                <span>{lyricOffset > 0 ? `+${lyricOffset.toFixed(1)}s` : `${lyricOffset.toFixed(1)}s`}</span>
-              {/if}
+              {item.label}
             </button>
+          {/each}
+        </div>
+      {/if}
 
-            {#if showOffsetControl}
-              <div class="fs-offset-popover" role="group" aria-label={t("Timing (detik)")}>
-                <button
-                  type="button"
-                  onclick={() => (lyricOffset = Math.max(-15, +(lyricOffset - 0.25).toFixed(2)))}
-                >
-                  −0.25s
-                </button>
-                <button
-                  type="button"
-                  class="fs-offset-reset"
-                  onclick={() => (lyricOffset = 0)}
-                >
-                  {lyricOffset === 0 ? "0.0s" : `${lyricOffset > 0 ? "+" : ""}${lyricOffset.toFixed(2)}s`}
-                </button>
-                <button
-                  type="button"
-                  onclick={() => (lyricOffset = Math.min(15, +(lyricOffset + 0.25).toFixed(2)))}
-                >
-                  +0.25s
-                </button>
-              </div>
-            {/if}
-          </div>
-        {/if}
-
-        {#if desktop}
+      <div class="fs-floating-actions">
+        {#if !osFullscreen && desktop}
           <button
             type="button"
             class={`fs-glass-btn fs-glass-icon ${layoutMode === "center" ? "is-active" : ""}`}
@@ -914,18 +899,6 @@
           </button>
         {/if}
 
-        {#if desktop && !isLocal && onOpenKaraoke}
-          <button
-            type="button"
-            class="fs-glass-btn"
-            onclick={() => {
-              void closeStage().then(() => onOpenKaraoke?.());
-            }}
-          >
-            {t("Karaoke")}
-          </button>
-        {/if}
-
         {#if desktop}
           <button
             type="button"
@@ -947,17 +920,19 @@
           </button>
         {/if}
 
-        <button
-          type="button"
-          class="fs-glass-btn fs-glass-icon fs-close-btn"
-          aria-label={t("Tutup Layar Penuh Lirik")}
-          title={t("Keluar (Esc)")}
-          onclick={() => void closeStage()}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M18 6 6 18M6 6l12 12" />
-          </svg>
-        </button>
+        {#if !osFullscreen}
+          <button
+            type="button"
+            class="fs-glass-btn fs-glass-icon fs-close-btn"
+            aria-label={t("Tutup Layar Penuh Lirik")}
+            title={t("Keluar (Esc)")}
+            onclick={() => void closeStage()}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+        {/if}
       </div>
     </header>
 
@@ -1182,8 +1157,8 @@
                                 ? 100
                                 : ((effectivePos - wStart) / (wEnd - wStart)) * 100}
                           <span
-                            class={`fs-lyric-word ${wp >= 99 ? "is-sung" : wp > 0 ? "is-singing" : ""} ${word.bg ? "is-bg" : ""}`}
-                            style={`--wp: ${wp.toFixed(1)}%`}
+                            class={`fs-lyric-word ${wp >= 100 ? "is-sung" : wp > 0 ? "is-singing" : ""} ${word.bg ? "is-bg" : ""}`}
+                            style={wp > 0 && wp < 100 ? `--wp: ${wp.toFixed(1)}%` : undefined}
                           >{word.text}</span>
                         {/each}
                       </span>

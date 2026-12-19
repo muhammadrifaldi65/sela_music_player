@@ -10,6 +10,7 @@
     type AppSettings,
   } from "./settings.svelte";
   import { t, errorText } from "./i18n.svelte";
+  import { askConfirm } from "./confirmStore.svelte";
   import DiscordSettings from "./DiscordSettings.svelte";
   import SelaIcon from "./SelaIcon.svelte";
   import { platform, type PlaybackState } from "./playback.svelte";
@@ -17,6 +18,15 @@
   import type { UpdateCheckResult } from "./updateUtils";
   import type { RepeatMode } from "./advance";
   import type { AudioEffects } from "./audioFxTypes";
+  import {
+    CARD_STYLE_OPTIONS,
+    COVER_STYLE_OPTIONS,
+    FONT_PRESET_OPTIONS,
+    LAYOUT_OPTIONS,
+    SCRUBBER_STYLE_OPTIONS,
+    THEME_TEMPLATES,
+    type ThemeTemplate,
+  } from "./appearanceTemplates";
 
   type Lastfm = {
     configured: boolean;
@@ -40,6 +50,23 @@
     key: string;
     label: string;
     createdAt: number;
+  };
+
+  type AudioSourceConfig = {
+    id: string;
+    kind: string;
+    label: string;
+    baseUrl: string;
+    enabled: boolean;
+    pickedQuality: string | null;
+    priority: number;
+  };
+
+  type SourceHealthResult = {
+    ok: boolean;
+    name: string;
+    message: string;
+    qualities: string[];
   };
 
   type YtmAccountStatus = {
@@ -78,6 +105,13 @@
   let metrics = $state<{ bytes: number; files: number } | null>(null);
   let backups = $state<AutoBackupInfo[]>([]);
   let blockedItems = $state<BlockedItem[]>([]);
+  let audioSources = $state<AudioSourceConfig[]>([]);
+  let addonKind = $state<"addon" | "subsonic" | "jellyfin">("addon");
+  let addonLabel = $state("");
+  let addonUrl = $state("");
+  let addonUser = $state("");
+  let addonSecret = $state("");
+  let addonTestStatus = $state("");
   let ytm = $state<YtmAccountStatus>({
     connected: false,
     name: null,
@@ -87,16 +121,43 @@
   });
   let apiKey = $state("");
   let apiSecret = $state("");
-  let audioQuality = $state<"saver" | "standard" | "highest">(
+  let audioQuality = $state<"saver" | "standard" | "highest" | "lossless">(
     (localStorage.getItem("sela.audioQuality") as
       | "saver"
       | "standard"
       | "highest"
-      | null) ?? "highest",
+      | "lossless"
+      | null) ?? "lossless",
   );
   let notchSize = $state<"compact" | "expanded">(
     localStorage.getItem("sela.notchPinned") === "1" ? "expanded" : "compact",
   );
+  let androidIslandOffsetY = $state(
+    (() => {
+      try {
+        const v = Number(localStorage.getItem("sela.androidIslandOffsetY"));
+        return Number.isFinite(v) ? Math.max(-8, Math.min(20, v)) : 0;
+      } catch {
+        return 0;
+      }
+    })(),
+  );
+  function applyThemeTemplate(tpl: ThemeTemplate) {
+    if (!settings) return;
+    void change({
+      appearance: {
+        ...settings.appearance,
+        themePreset: tpl.id,
+        accent: tpl.accent,
+        background: tpl.background,
+        blur: tpl.blur,
+        opacity: tpl.opacity,
+        radius: tpl.radius,
+        glow: tpl.glow,
+        ambientGlow: tpl.ambientGlow,
+      },
+    });
+  }
 
   let actionPending = false;
   const visibleCategories = $derived(desktop ? categories : androidCategories);
@@ -188,6 +249,10 @@
             () => [],
           );
           if (alive) blockedItems = blocked;
+          const srcs = await invoke<AudioSourceConfig[]>("list_audio_sources").catch(
+            () => [],
+          );
+          if (alive) audioSources = srcs;
         }
         if (cat === "YouTube Music") {
           const st = await invoke<YtmAccountStatus>("ytm_status").catch(
@@ -415,7 +480,76 @@
               />
             </label>
 
+            <label class="settings-row">
+              <span>
+                <strong>{t("Dynamic Island")}</strong>
+                <small>
+                  {desktop
+                    ? t("Tampilkan notch pemutar melayang di atas layar saat Sela di-minimize.")
+                    : t("Tampilkan pil pemutar interaktif menyatu dengan kamera punch-hole di atas layar.")}
+                </small>
+              </span>
+              <input
+                type="checkbox"
+                checked={settings.dynamicIsland !== false}
+                onchange={(e) =>
+                  void change({ dynamicIsland: e.currentTarget.checked })}
+              />
+            </label>
+
+            {#if !desktop && settings.dynamicIsland !== false}
+              <label class="settings-row">
+                <span>
+                  <strong>{t("Posisi vertikal kamera (Dynamic Island)")}</strong>
+                  <small>
+                    {t("Geser halus bila posisi lubang kamera ponselmu sedikit lebih tinggi atau rendah.")}
+                  </small>
+                </span>
+                <span class="settings-range">
+                  <input
+                    aria-label={t("Posisi vertikal kamera (Dynamic Island)")}
+                    type="range"
+                    min={-8}
+                    max={20}
+                    step={1}
+                    value={androidIslandOffsetY}
+                    style={`--range-progress: ${((androidIslandOffsetY + 8) / 28) * 100}%`}
+                    oninput={(e) => {
+                      const next = Number(e.currentTarget.value);
+                      androidIslandOffsetY = next;
+                      try {
+                        localStorage.setItem("sela.androidIslandOffsetY", String(next));
+                      } catch {
+                        // ignore
+                      }
+                      window.dispatchEvent(
+                        new CustomEvent("sela-island-offset-changed", { detail: next }),
+                      );
+                    }}
+                  />
+                  <output>{androidIslandOffsetY > 0 ? `+${androidIslandOffsetY}px` : `${androidIslandOffsetY}px`}</output>
+                </span>
+              </label>
+            {/if}
+
             {#if desktop}
+              <label class="settings-row">
+                <span>
+                  <strong>{t("Animated Album Canvas")}</strong>
+                  <small>
+                    {t(
+                      "Tampilkan sampul album bergerak (motion artwork Apple Music) secara halus di layar Sedang Diputar.",
+                    )}
+                  </small>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={settings.animatedCanvas !== false}
+                  onchange={(e) =>
+                    void change({ animatedCanvas: e.currentTarget.checked })}
+                />
+              </label>
+
               <label class="settings-row">
                 <span>
                   <strong>{t("Tutup ke tray")}</strong>
@@ -432,36 +566,38 @@
                     void change({ closeToTray: e.currentTarget.checked })}
                 />
               </label>
-              <label class="settings-row">
-                <span>
-                  <strong>{t("Ukuran Dynamic Island")}</strong>
-                  <small>
-                    {t(
-                      "Pilih tampilan default notch di atas layar saat Sela di-minimize.",
-                    )}
-                  </small>
-                </span>
-                <select
-                  value={notchSize}
-                  onchange={(e) => {
-                    const next =
-                      e.currentTarget.value === "expanded"
-                        ? "expanded"
-                        : "compact";
-                    notchSize = next;
-                    const pinned = next === "expanded";
-                    try {
-                      localStorage.setItem("sela.notchPinned", pinned ? "1" : "0");
-                    } catch {
-                      // ignore
-                    }
-                    void invoke("set_island_pinned", { pinned }).catch(() => {});
-                  }}
-                >
-                  <option value="compact">{t("Kecil (Hover)")}</option>
-                  <option value="expanded">{t("Selalu Besar")}</option>
-                </select>
-              </label>
+              {#if settings.dynamicIsland !== false}
+                <label class="settings-row">
+                  <span>
+                    <strong>{t("Ukuran Dynamic Island")}</strong>
+                    <small>
+                      {t(
+                        "Pilih tampilan default notch di atas layar saat Sela di-minimize.",
+                      )}
+                    </small>
+                  </span>
+                  <select
+                    value={notchSize}
+                    onchange={(e) => {
+                      const next =
+                        e.currentTarget.value === "expanded"
+                          ? "expanded"
+                          : "compact";
+                      notchSize = next;
+                      const pinned = next === "expanded";
+                      try {
+                        localStorage.setItem("sela.notchPinned", pinned ? "1" : "0");
+                      } catch {
+                        // ignore
+                      }
+                      void invoke("set_island_pinned", { pinned }).catch(() => {});
+                    }}
+                  >
+                    <option value="compact">{t("Kecil (Hover)")}</option>
+                    <option value="expanded">{t("Selalu Besar")}</option>
+                  </select>
+                </label>
+              {/if}
               <label class="settings-row">
                 <span><strong>{t("Notifikasi lagu")}</strong></span>
                 <input
@@ -513,6 +649,7 @@
             {/if}
 
             <button
+              class="danger"
               onclick={() =>
                 void run(async () => {
                   await invoke("quit_app");
@@ -523,48 +660,217 @@
           {/if}
 
           {#if category === "Tampilan"}
-            {#each appearanceRanges as r (r.key)}
-              {@const val = settings.appearance[r.key]}
-              {@const pct = ((val - r.min) / (r.max - r.min)) * 100}
-              <label class="settings-row">
-                <span><strong>{t(r.label)}</strong></span>
-                <span class="settings-range">
-                  <input
-                    aria-label={t(r.label)}
-                    type="range"
-                    min={r.min}
-                    max={r.max}
-                    step={r.step}
-                    value={val}
-                    style={`--range-progress: ${pct}%`}
-                    onchange={(e) =>
+            <div class="appearance-section">
+              <div class="appearance-section-head">
+                <h4>{t("Template Tema")}</h4>
+                <small>{t("Pilih suasana visual siap pakai untuk seluruh aplikasi.")}</small>
+              </div>
+              <div class="theme-template-grid">
+                {#each THEME_TEMPLATES as tpl (tpl.id)}
+                  {@const active = (settings.appearance.themePreset ?? "obsidian") === tpl.id}
+                  <button
+                    type="button"
+                    class={`theme-template-card ${active ? "is-active" : ""}`}
+                    aria-pressed={active}
+                    onclick={() => applyThemeTemplate(tpl)}
+                  >
+                    <span
+                      class="theme-preview-stage"
+                      style={`--pv-bg: ${tpl.background}; --pv-surface: ${tpl.surface}; --pv-accent: ${tpl.accent};`}
+                      aria-hidden="true"
+                    >
+                      <span class="theme-preview-bar"></span>
+                      <span class="theme-preview-cards">
+                        <i></i>
+                        <i></i>
+                        <i></i>
+                      </span>
+                      <span class="theme-preview-dot"></span>
+                    </span>
+                    <span class="theme-template-meta">
+                      <strong>{tpl.name}</strong>
+                      <small>{t(tpl.tagline)}</small>
+                    </span>
+                    {#if active}
+                      <span class="theme-active-check" aria-hidden="true">✓</span>
+                    {/if}
+                  </button>
+                {/each}
+              </div>
+            </div>
+
+            <div class="appearance-section">
+              <div class="appearance-section-head">
+                <h4>{t("Pilihan Tata Letak (Layout)")}</h4>
+                <small>{t("Ubah kepadatan grid & gaya kartu agar tampilan tidak membosankan.")}</small>
+              </div>
+              <div class="layout-preset-grid">
+                {#each LAYOUT_OPTIONS as opt (opt.id)}
+                  {@const active = (settings.appearance.layoutStyle ?? "classic") === opt.id}
+                  <button
+                    type="button"
+                    class={`layout-preset-card ${active ? "is-active" : ""}`}
+                    aria-pressed={active}
+                    onclick={() =>
                       void change({
                         appearance: {
                           ...settings.appearance,
-                          [r.key]: Number(e.currentTarget.value),
+                          layoutStyle: opt.id,
                         },
                       })}
-                  />
-                  <output>{val}</output>
-                </span>
-              </label>
-            {/each}
+                  >
+                    <span class={`layout-wireframe is-${opt.id}`} aria-hidden="true">
+                      <i></i><i></i><i></i><i></i>
+                    </span>
+                    <strong>{t(opt.name)}</strong>
+                    <small>{t(opt.desc)}</small>
+                  </button>
+                {/each}
+              </div>
+
+              <div class="card-style-pills" role="group" aria-label={t("Gaya kartu")}>
+                {#each CARD_STYLE_OPTIONS as opt (opt.id)}
+                  {@const active = (settings.appearance.cardStyle ?? "soft") === opt.id}
+                  <button
+                    type="button"
+                    class={`card-style-pill ${active ? "is-active" : ""}`}
+                    aria-pressed={active}
+                    onclick={() =>
+                      void change({
+                        appearance: {
+                          ...settings.appearance,
+                          cardStyle: opt.id,
+                          radius: opt.id === "sharp" ? 4 : opt.id === "glass" ? 16 : 12,
+                        },
+                      })}
+                  >
+                    <strong>{t(opt.name)}</strong>
+                    <small>{t(opt.desc)}</small>
+                  </button>
+                {/each}
+              </div>
+            </div>
+
+            <div class="appearance-section">
+              <div class="appearance-section-head">
+                <h4>{t("Gaya Progress Bar")}</h4>
+                <small>{t("Ubah tampilan bar durasi di pemutar & layar lirik (ringan, murni CSS).")}</small>
+              </div>
+              <div class="card-style-pills" role="group" aria-label={t("Gaya Progress Bar")}>
+                {#each SCRUBBER_STYLE_OPTIONS as opt (opt.id)}
+                  {@const active = (settings.appearance.scrubberStyle ?? "minimal") === opt.id}
+                  <button
+                    type="button"
+                    class={`card-style-pill ${active ? "is-active" : ""}`}
+                    aria-pressed={active}
+                    onclick={() =>
+                      void change({
+                        appearance: {
+                          ...settings.appearance,
+                          scrubberStyle: opt.id,
+                        },
+                      })}
+                  >
+                    <strong>{t(opt.name)}</strong>
+                    <small>{t(opt.desc)}</small>
+                  </button>
+                {/each}
+              </div>
+            </div>
+
+            <div class="appearance-section">
+              <div class="appearance-section-head">
+                <h4>{t("Tipografi Studio")}</h4>
+                <small>{t("Pilih karakter huruf judul lagu, artis, dan halaman utama.")}</small>
+              </div>
+              <div class="card-style-pills" role="group" aria-label={t("Tipografi Studio")}>
+                {#each FONT_PRESET_OPTIONS as opt (opt.id)}
+                  {@const active = (settings.appearance.fontPreset ?? "modern") === opt.id}
+                  <button
+                    type="button"
+                    class={`card-style-pill font-pill-${opt.id} ${active ? "is-active" : ""}`}
+                    aria-pressed={active}
+                    onclick={() =>
+                      void change({
+                        appearance: {
+                          ...settings.appearance,
+                          fontPreset: opt.id,
+                        },
+                      })}
+                  >
+                    <strong class="font-pill-title">{t(opt.name)}</strong>
+                    <small>{t(opt.desc)}</small>
+                  </button>
+                {/each}
+              </div>
+            </div>
+
+            <div class="appearance-section">
+              <div class="appearance-section-head">
+                <h4>{t("Gaya Cover Artwork")}</h4>
+                <small>{t("Tampilkan sampul standar, sleeve piringan hitam, atau disc berputar saat memutar.")}</small>
+              </div>
+              <div class="card-style-pills" role="group" aria-label={t("Gaya Cover Artwork")}>
+                {#each COVER_STYLE_OPTIONS as opt (opt.id)}
+                  {@const active = (settings.appearance.coverStyle ?? "rounded") === opt.id}
+                  <button
+                    type="button"
+                    class={`card-style-pill ${active ? "is-active" : ""}`}
+                    aria-pressed={active}
+                    onclick={() =>
+                      void change({
+                        appearance: {
+                          ...settings.appearance,
+                          coverStyle: opt.id,
+                        },
+                      })}
+                  >
+                    <strong>{t(opt.name)}</strong>
+                    <small>{t(opt.desc)}</small>
+                  </button>
+                {/each}
+              </div>
+            </div>
 
             <label class="settings-row">
               <span>
-                <strong>{t("Animasi")}</strong>
+                <strong>{t("Adaptive Artwork Accent")}</strong>
                 <small>
-                  {t("Preferensi kurangi gerakan sistem selalu dihormati.")}
+                  {t(
+                    "Warna aksen tombol & highlight otomatis mengikuti warna dominan sampul lagu (1x hitung per lagu, 0% beban CPU).",
+                  )}
                 </small>
               </span>
               <input
                 type="checkbox"
-                checked={settings.appearance.animations}
+                checked={Boolean(settings.appearance.adaptiveAccent)}
                 onchange={(e) =>
                   void change({
                     appearance: {
                       ...settings.appearance,
-                      animations: e.currentTarget.checked,
+                      adaptiveAccent: e.currentTarget.checked,
+                    },
+                  })}
+              />
+            </label>
+
+            <label class="settings-row">
+              <span>
+                <strong>{t("Mode Hemat GPU (Lite Glass)")}</strong>
+                <small>
+                  {t(
+                    "Ganti efek blur kaca berat dengan panel solid rapi untuk FPS maksimal & hemat baterai.",
+                  )}
+                </small>
+              </span>
+              <input
+                type="checkbox"
+                checked={Boolean(settings.appearance.liteGlass)}
+                onchange={(e) =>
+                  void change({
+                    appearance: {
+                      ...settings.appearance,
+                      liteGlass: e.currentTarget.checked,
                     },
                   })}
               />
@@ -592,32 +898,107 @@
               />
             </label>
 
-            {#each ["accent", "background"] as const as key (key)}
-              <label class="settings-row">
-                <span>
-                  <strong>
-                    {t(key === "accent" ? "Warna aksen" : "Warna latar")}
-                  </strong>
-                </span>
-                <input
-                  type="color"
-                  value={settings.appearance[key]}
-                  onchange={(e) =>
-                    void change({
-                      appearance: {
-                        ...settings.appearance,
-                        [key]: e.currentTarget.value,
-                      },
-                    })}
-                />
-              </label>
-            {/each}
+            <label class="settings-row">
+              <span>
+                <strong>{t("Tekstur Studio Grain")}</strong>
+                <small>
+                  {t(
+                    "Tambahkan bintik analog halus di latar agar tampilan terasa hangat & mencegah warna patah (0% CPU).",
+                  )}
+                </small>
+              </span>
+              <input
+                type="checkbox"
+                checked={Boolean(settings.appearance.studioGrain)}
+                onchange={(e) =>
+                  void change({
+                    appearance: {
+                      ...settings.appearance,
+                      studioGrain: e.currentTarget.checked,
+                    },
+                  })}
+              />
+            </label>
+
+            <label class="settings-row">
+              <span>
+                <strong>{t("Animasi")}</strong>
+                <small>
+                  {t("Aktifkan animasi mulus di Sela (tetap jalan meski animasi Windows / AtlasOS dimatikan).")}
+                </small>
+              </span>
+              <input
+                type="checkbox"
+                checked={settings.appearance.animations}
+                onchange={(e) =>
+                  void change({
+                    appearance: {
+                      ...settings.appearance,
+                      animations: e.currentTarget.checked,
+                    },
+                  })}
+              />
+            </label>
+
+            <details class="advanced-appearance">
+              <summary>{t("Kustomisasi lanjutan (warna & slider)")}</summary>
+              <div class="advanced-appearance-body">
+                {#each appearanceRanges as r (r.key)}
+                  {@const val = settings.appearance[r.key]}
+                  {@const pct = ((val - r.min) / (r.max - r.min)) * 100}
+                  <label class="settings-row">
+                    <span><strong>{t(r.label)}</strong></span>
+                    <span class="settings-range">
+                      <input
+                        aria-label={t(r.label)}
+                        type="range"
+                        min={r.min}
+                        max={r.max}
+                        step={r.step}
+                        value={val}
+                        style={`--range-progress: ${pct}%`}
+                        onchange={(e) =>
+                          void change({
+                            appearance: {
+                              ...settings.appearance,
+                              [r.key]: Number(e.currentTarget.value),
+                            },
+                          })}
+                      />
+                      <output>{val}</output>
+                    </span>
+                  </label>
+                {/each}
+
+                {#each ["accent", "background"] as const as key (key)}
+                  <label class="settings-row">
+                    <span>
+                      <strong>
+                        {t(key === "accent" ? "Warna aksen" : "Warna latar")}
+                      </strong>
+                    </span>
+                    <input
+                      type="color"
+                      value={settings.appearance[key]}
+                      onchange={(e) =>
+                        void change({
+                          appearance: {
+                            ...settings.appearance,
+                            themePreset: "custom",
+                            [key]: e.currentTarget.value,
+                          },
+                        })}
+                    />
+                  </label>
+                {/each}
+              </div>
+            </details>
 
             <div class="settings-row">
               <span>
                 <strong>{t("Reset tema")}</strong>
                 <small>
-                  {t("Kembalikan warna, blur, dan gaya tampilan ke bawaan Sela.")}
+                  {t("Kembalikan warna, layout, dan gaya tampilan ke bawaan Sela.")}
                 </small>
               </span>
               <button
@@ -633,10 +1014,19 @@
                         blur: 24,
                         opacity: 0.9,
                         radius: 12,
-                        glow: 8,
+                        glow: 12,
                         textSize: 16,
                         animations: true,
                         ambientGlow: false,
+                        adaptiveAccent: false,
+                        liteGlass: false,
+                        themePreset: "obsidian",
+                        layoutStyle: "classic",
+                        cardStyle: "soft",
+                        scrubberStyle: "minimal",
+                        fontPreset: "modern",
+                        coverStyle: "rounded",
+                        studioGrain: false,
                       },
                     });
                     notice = t("Tema dikembalikan ke bawaan.");
@@ -705,7 +1095,8 @@
                     const next = e.currentTarget.value as
                       | "saver"
                       | "standard"
-                      | "highest";
+                      | "highest"
+                      | "lossless";
                     audioQuality = next;
                     localStorage.setItem("sela.audioQuality", next);
                     void run(async () => {
@@ -725,6 +1116,7 @@
                     });
                   }}
                 >
+                  <option value="lossless">{t("Lossless (FLAC / ALAC / Hi-Res)")}</option>
                   <option value="highest">{t("Tertinggi (Opus / Hi-Res)")}</option>
                   <option value="standard">{t("Standar (≤160 kbps)")}</option>
                   <option value="saver">{t("Hemat Data (≤96 kbps)")}</option>
@@ -745,10 +1137,10 @@
                     aria-label={t("Crossfade antar lagu")}
                     type="range"
                     min={0}
-                    max={10}
+                    max={12}
                     step={1}
                     value={crossfadeStore.secs}
-                    style={`--range-progress: ${(crossfadeStore.secs / 10) * 100}%`}
+                    style={`--range-progress: ${(crossfadeStore.secs / 12) * 100}%`}
                     oninput={(e) => {
                       const next = Number(e.currentTarget.value);
                       setCrossfadeSecs(next);
@@ -770,6 +1162,177 @@
                   </output>
                 </span>
               </label>
+
+              <div class="settings-subsection">
+                <div class="settings-subhead">
+                  <strong>{t("Sumber Audio & Lossless (Auto-Upgrade)")}</strong>
+                  <small>
+                    {t(
+                      "Saat mode Lossless / Tertinggi aktif, setiap lagu otomatis dicek paralel ke Server Pribadi (Navidrome/Jellyfin) & Addon FLAC → Internet Archive FLAC → JioSaavn 320k → Audius 320k, lalu fallback instan ke YouTube Opus.",
+                    )}
+                  </small>
+                </div>
+
+                {#each audioSources as src (src.id)}
+                  <div class="settings-row">
+                    <span>
+                      <strong>{src.label}</strong>
+                      <small>
+                        {src.kind === "youtube"
+                          ? t("Aktif sebagai fallback utama")
+                          : src.kind === "archive"
+                            ? t("True Lossless FLAC 16/24-bit · Bawaan gratis")
+                            : src.kind === "jiosaavn"
+                              ? t("320 kbps AAC Hi-Fi · Bawaan gratis")
+                              : src.kind === "audius"
+                                ? t("320 kbps Hi-Fi (EDM/Indie/Remix) · Bawaan gratis")
+                                : `${src.kind === "subsonic" ? "Navidrome/Subsonic" : src.kind === "jellyfin" ? "Jellyfin" : "Addon"} · ${src.baseUrl}`}
+                      </small>
+                    </span>
+                    <div style="display:flex;align-items:center;gap:8px;">
+                      {#if src.kind === "addon" || src.kind === "subsonic" || src.kind === "jellyfin"}
+                        <button
+                          type="button"
+                          class="ghost-button"
+                          onclick={() => {
+                            void run(async () => {
+                              audioSources = await invoke<AudioSourceConfig[]>(
+                                "remove_audio_source",
+                                { id: src.id },
+                              );
+                              window.dispatchEvent(new Event("audio-sources-changed"));
+                              notice = t("Sumber dihapus.");
+                            });
+                          }}
+                        >
+                          {t("Hapus")}
+                        </button>
+                      {/if}
+                      <input
+                        type="checkbox"
+                        checked={src.enabled}
+                        disabled={src.kind === "youtube"}
+                        onchange={(e) => {
+                          const enabled = e.currentTarget.checked;
+                          void run(async () => {
+                            audioSources = await invoke<AudioSourceConfig[]>(
+                              "toggle_audio_source",
+                              { id: src.id, enabled },
+                            );
+                            window.dispatchEvent(new Event("audio-sources-changed"));
+                          });
+                        }}
+                      />
+                    </div>
+                  </div>
+                {/each}
+
+                <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;">
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <select
+                      bind:value={addonKind}
+                      aria-label={t("Jenis server")}
+                      style="min-width:170px;"
+                    >
+                      <option value="addon">{t("Server Addon (FLAC)")}</option>
+                      <option value="subsonic">Navidrome / OpenSubsonic</option>
+                      <option value="jellyfin">Jellyfin Server</option>
+                    </select>
+                    <input
+                      type="text"
+                      placeholder={t("Nama sumber (opsional)")}
+                      bind:value={addonLabel}
+                      style="flex:1;min-width:140px;"
+                    />
+                    <input
+                      type="url"
+                      placeholder={addonKind === "subsonic"
+                        ? "URL Navidrome (https://…)"
+                        : addonKind === "jellyfin"
+                          ? "URL Jellyfin (http://192.168.x.x:8096)"
+                          : t("URL server addon (https://…)")}
+                      bind:value={addonUrl}
+                      style="flex:2;min-width:200px;"
+                    />
+                  </div>
+                  {#if addonKind === "subsonic" || addonKind === "jellyfin"}
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                      {#if addonKind === "subsonic"}
+                        <input
+                          type="text"
+                          placeholder={t("Username Subsonic/Navidrome")}
+                          bind:value={addonUser}
+                          style="flex:1;min-width:140px;"
+                        />
+                      {/if}
+                      <input
+                        type="password"
+                        placeholder={addonKind === "jellyfin"
+                          ? t("API Key Jellyfin")
+                          : t("Password Subsonic/Navidrome")}
+                        bind:value={addonSecret}
+                        style="flex:1;min-width:160px;"
+                      />
+                    </div>
+                  {/if}
+                  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                    <button
+                      type="button"
+                      class="ghost-button"
+                      disabled={!addonUrl.trim()}
+                      onclick={() => {
+                        addonTestStatus = t("Menguji koneksi…");
+                        void invoke<SourceHealthResult>("test_audio_source", {
+                          baseUrl: addonUrl.trim(),
+                          kind: addonKind,
+                          username: addonUser.trim() || null,
+                          secret: addonSecret.trim() || null,
+                        })
+                          .then((res) => {
+                            addonTestStatus = `${res.ok ? "✓" : "✕"} ${res.name}: ${res.message}`;
+                            if (res.ok && !addonLabel.trim()) addonLabel = res.name;
+                          })
+                          .catch((e) => {
+                            addonTestStatus = errorText(e);
+                          });
+                      }}
+                    >
+                      {t("Uji Koneksi")}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!addonUrl.trim()}
+                      onclick={() => {
+                        void run(async () => {
+                          await invoke<AudioSourceConfig>("add_addon_source", {
+                            label: addonLabel.trim(),
+                            baseUrl: addonUrl.trim(),
+                            pickedQuality: null,
+                            kind: addonKind,
+                            username: addonUser.trim() || null,
+                            secret: addonSecret.trim() || null,
+                          });
+                          audioSources = await invoke<AudioSourceConfig[]>(
+                            "list_audio_sources",
+                          );
+                          window.dispatchEvent(new Event("audio-sources-changed"));
+                          addonLabel = "";
+                          addonUrl = "";
+                          addonUser = "";
+                          addonSecret = "";
+                          addonTestStatus = "";
+                          notice = t("Sumber audio ditambahkan.");
+                        });
+                      }}
+                    >
+                      {t("Tambah Sumber")}
+                    </button>
+                    {#if addonTestStatus}
+                      <small>{addonTestStatus}</small>
+                    {/if}
+                  </div>
+                </div>
+              </div>
             {:else}
               <p role="status">{t("Memuat…")}</p>
             {/if}
@@ -1160,14 +1723,17 @@
 
             <h4>{t("Riwayat")}</h4>
             <button
-              onclick={() => {
-                if (
-                  confirm(
-                    t(
-                      "Hapus semua riwayat dengar? Tindakan ini tidak dapat dibatalkan.",
-                    ),
-                  )
-                ) {
+              class="danger"
+              onclick={async () => {
+                const ok = await askConfirm({
+                  title: t("Hapus riwayat"),
+                  message: t(
+                    "Hapus semua riwayat dengar? Tindakan ini tidak dapat dibatalkan.",
+                  ),
+                  confirmLabel: t("Hapus riwayat"),
+                  danger: true,
+                });
+                if (ok) {
                   void run(async () => {
                     await invoke("delete_listening_history", {
                       confirmed: true,
@@ -1228,7 +1794,7 @@
                   );
                 }}
               >
-                {t("Yang baru di v0.4.0")}
+                {t("Yang baru di v0.4.1")}
               </button>
               {#if desktop}
                 <button

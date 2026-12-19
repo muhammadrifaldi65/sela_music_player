@@ -253,18 +253,35 @@ fn build_activity(
     }
 
     let line2 = slot_text(&cfg.line2, &title, &artist, app_name, paused, indonesian);
-    if let Some(text) = &line2 {
+    #[cfg(not(target_os = "android"))]
+    let active_party = crate::together::active_discord_party();
+    #[cfg(target_os = "android")]
+    let active_party: Option<(String, usize)> = None;
+
+    let effective_line2 = match (&line2, &active_party) {
+        (Some(text), Some((code, _))) => Some(format!("{text} · Room {code}")),
+        (None, Some((code, _))) => Some(format!("Room {code}")),
+        (Some(text), None) => Some(text.clone()),
+        (None, None) => None,
+    };
+
+    if let Some(text) = &effective_line2 {
         payload = payload.state(clamp_field(text));
-        if cfg.link_line2 {
+        if cfg.link_line2 && active_party.is_none() {
             if let Some(url) = &song_url {
                 payload = payload.state_url(url.clone());
             }
         }
     }
 
+    if let Some((code, listeners)) = active_party {
+        let count = listeners.clamp(1, 16) as i32;
+        payload = payload.party(activity::Party::new().id(code).size([count, 16]));
+    }
+
     payload = payload.status_display_type(match cfg.status_line.as_str() {
         "app" => activity::StatusDisplayType::Name,
-        "line2" if line2.is_some() => activity::StatusDisplayType::State,
+        "line2" if effective_line2.is_some() => activity::StatusDisplayType::State,
         "line2" => activity::StatusDisplayType::Details,
         _ => activity::StatusDisplayType::Details,
     });

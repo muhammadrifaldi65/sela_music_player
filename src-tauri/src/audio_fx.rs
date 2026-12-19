@@ -22,6 +22,10 @@ pub struct AudioEffects {
     #[serde(default)]
     pub direct_audio: bool,
     #[serde(default)]
+    pub wasapi_exclusive: bool,
+    #[serde(default)]
+    pub automix: bool,
+    #[serde(default)]
     pub vocal_remover: bool,
     #[serde(default)]
     pub pitch_semitones: i8,
@@ -42,6 +46,8 @@ impl Default for AudioEffects {
             crossfade_secs: 0,
             audio_quality: default_audio_quality(),
             direct_audio: false,
+            wasapi_exclusive: false,
+            automix: false,
             vocal_remover: false,
             pitch_semitones: 0,
             studio_clarity: false,
@@ -74,10 +80,10 @@ pub fn validate(fx: &AudioEffects) -> Result<(), String> {
             return Err("Gain equalizer harus antara -12 dB dan +12 dB.".into());
         }
     }
-    if fx.crossfade_secs > 10 {
-        return Err("Durasi crossfade harus antara 0 dan 10 detik.".into());
+    if fx.crossfade_secs > 12 {
+        return Err("Durasi crossfade harus antara 0 dan 12 detik.".into());
     }
-    if !matches!(fx.audio_quality.as_str(), "saver" | "standard" | "highest") {
+    if !matches!(fx.audio_quality.as_str(), "saver" | "standard" | "highest" | "lossless") {
         return Err("Pilihan kualitas audio tidak valid.".into());
     }
     if !(-6..=6).contains(&fx.pitch_semitones) {
@@ -118,7 +124,7 @@ pub fn persist(db: &Connection, fx: &AudioEffects) -> Result<(), String> {
 pub fn build_af_string(fx: &AudioEffects) -> String {
     // Direct / Bit-Perfect bypass disables all DSP filters for uncolored audio output,
     // unless Karaoke Vocal Remover or Pitch Transpose is explicitly active.
-    if fx.direct_audio && !fx.vocal_remover && fx.pitch_semitones == 0 {
+    if (fx.direct_audio || fx.wasapi_exclusive) && !fx.vocal_remover && fx.pitch_semitones == 0 {
         return String::new();
     }
     let mut filters = Vec::new();
@@ -134,7 +140,7 @@ pub fn build_af_string(fx: &AudioEffects) -> String {
             "aresample=48000,asetrate={shifted_rate},aresample=48000,atempo={tempo_comp:.5}"
         ));
     }
-    if !fx.direct_audio {
+    if !fx.direct_audio && !fx.wasapi_exclusive {
         if fx.enabled {
             for (freq, gain) in BAND_FREQS.iter().zip(fx.bands.iter()) {
                 if gain.abs() >= 0.05 {
@@ -188,7 +194,7 @@ mod tests {
         fx.bands[0] = 20.0;
         assert!(validate(&fx).is_err());
         fx.bands[0] = 5.0;
-        fx.crossfade_secs = 11;
+        fx.crossfade_secs = 13;
         assert!(validate(&fx).is_err());
         fx.crossfade_secs = 5;
         assert!(validate(&fx).is_ok());
@@ -208,6 +214,8 @@ mod tests {
             crossfade_secs: 4,
             audio_quality: "highest".into(),
             direct_audio: true,
+            wasapi_exclusive: true,
+            automix: true,
             vocal_remover: false,
             pitch_semitones: 0,
             studio_clarity: false,

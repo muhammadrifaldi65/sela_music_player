@@ -1,11 +1,13 @@
 export type ChannelTarget = {
   name: string;
   videoId?: string | null;
+  channelId?: string | null;
 };
 
 export function openChannel(
   name: string | null | undefined,
   videoId?: string | null,
+  channelId?: string | null,
 ) {
   const clean = name?.trim();
   if (
@@ -17,7 +19,11 @@ export function openChannel(
   }
   window.dispatchEvent(
     new CustomEvent<ChannelTarget>("open-channel", {
-      detail: { name: clean, videoId: videoId ?? null },
+      detail: {
+        name: clean,
+        videoId: videoId ?? null,
+        channelId: channelId ?? null,
+      },
     }),
   );
 }

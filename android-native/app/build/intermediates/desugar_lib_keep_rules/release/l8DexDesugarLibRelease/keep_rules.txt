@@ -1,0 +1,506 @@
+-keep class j$.io.DesugarInputStream {
+  public static long transferTo(java.io.InputStream, java.io.OutputStream);
+}
+-keep class j$.io.FileRetargetClass {
+  public static j$.nio.file.Path toPath(java.io.File);
+}
+-keep interface j$.io.InputStreamRetargetInterface {
+  public long transferTo(java.io.OutputStream);
+}
+-keep class j$.net.URLDecoder {
+  public static java.lang.String decode(java.lang.String, java.lang.String);
+  public static java.lang.String decode(java.lang.String, java.nio.charset.Charset);
+}
+-keep class j$.net.URLEncoder {
+  public static java.lang.String encode(java.lang.String, java.lang.String);
+  public static java.lang.String encode(java.lang.String, java.nio.charset.Charset);
+}
+-keep class j$.nio.channels.DesugarChannels {
+  public static java.nio.channels.FileChannel open(j$.nio.file.Path, j$.nio.file.OpenOption[]);
+}
+-keep interface j$.nio.file.CopyOption {
+}
+-keep class j$.nio.file.FileStore {
+}
+-keep class j$.nio.file.FileSystem {
+  public void close();
+  public j$.nio.file.Path getPath(java.lang.String, java.lang.String[]);
+  public java.lang.String getSeparator();
+  public j$.nio.file.attribute.UserPrincipalLookupService getUserPrincipalLookupService();
+  public java.util.Set supportedFileAttributeViews();
+}
+-keep class j$.nio.file.FileSystems {
+  public static j$.nio.file.FileSystem getDefault();
+}
+-keep enum j$.nio.file.FileVisitOption {
+  j$.nio.file.FileVisitOption FOLLOW_LINKS;
+}
+-keep enum j$.nio.file.FileVisitResult {
+  j$.nio.file.FileVisitResult CONTINUE;
+  j$.nio.file.FileVisitResult SKIP_SUBTREE;
+  j$.nio.file.FileVisitResult TERMINATE;
+}
+-keep interface j$.nio.file.FileVisitor {
+}
+-keep class j$.nio.file.Files {
+  public static j$.nio.file.Path copy(j$.nio.file.Path, j$.nio.file.Path, j$.nio.file.CopyOption[]);
+  public static j$.nio.file.Path createDirectories(j$.nio.file.Path, j$.nio.file.attribute.FileAttribute[]);
+  public static j$.nio.file.Path createDirectory(j$.nio.file.Path, j$.nio.file.attribute.FileAttribute[]);
+  public static j$.nio.file.Path createFile(j$.nio.file.Path, j$.nio.file.attribute.FileAttribute[]);
+  public static j$.nio.file.Path createLink(j$.nio.file.Path, j$.nio.file.Path);
+  public static j$.nio.file.Path createSymbolicLink(j$.nio.file.Path, j$.nio.file.Path, j$.nio.file.attribute.FileAttribute[]);
+  public static j$.nio.file.Path createTempDirectory(j$.nio.file.Path, java.lang.String, j$.nio.file.attribute.FileAttribute[]);
+  public static j$.nio.file.Path createTempDirectory(java.lang.String, j$.nio.file.attribute.FileAttribute[]);
+  public static j$.nio.file.Path createTempFile(j$.nio.file.Path, java.lang.String, java.lang.String, j$.nio.file.attribute.FileAttribute[]);
+  public static j$.nio.file.Path createTempFile(java.lang.String, java.lang.String, j$.nio.file.attribute.FileAttribute[]);
+  public static void delete(j$.nio.file.Path);
+  public static boolean deleteIfExists(j$.nio.file.Path);
+  public static boolean exists(j$.nio.file.Path, j$.nio.file.LinkOption[]);
+  public static java.lang.Object getAttribute(j$.nio.file.Path, java.lang.String, j$.nio.file.LinkOption[]);
+  public static j$.nio.file.attribute.FileAttributeView getFileAttributeView(j$.nio.file.Path, java.lang.Class, j$.nio.file.LinkOption[]);
+  public static j$.nio.file.FileStore getFileStore(j$.nio.file.Path);
+  public static j$.nio.file.attribute.FileTime getLastModifiedTime(j$.nio.file.Path, j$.nio.file.LinkOption[]);
+  public static j$.nio.file.attribute.UserPrincipal getOwner(j$.nio.file.Path, j$.nio.file.LinkOption[]);
+  public static java.util.Set getPosixFilePermissions(j$.nio.file.Path, j$.nio.file.LinkOption[]);
+  public static boolean isDirectory(j$.nio.file.Path, j$.nio.file.LinkOption[]);
+  public static boolean isExecutable(j$.nio.file.Path);
+  public static boolean isHidden(j$.nio.file.Path);
+  public static boolean isReadable(j$.nio.file.Path);
+  public static boolean isRegularFile(j$.nio.file.Path, j$.nio.file.LinkOption[]);
+  public static boolean isSameFile(j$.nio.file.Path, j$.nio.file.Path);
+  public static boolean isSymbolicLink(j$.nio.file.Path);
+  public static boolean isWritable(j$.nio.file.Path);
+  public static j$.nio.file.Path move(j$.nio.file.Path, j$.nio.file.Path, j$.nio.file.CopyOption[]);
+  public static java.io.BufferedReader newBufferedReader(j$.nio.file.Path, java.nio.charset.Charset);
+  public static java.nio.channels.SeekableByteChannel newByteChannel(j$.nio.file.Path, j$.nio.file.OpenOption[]);
+  public static java.nio.file.DirectoryStream newDirectoryStream(j$.nio.file.Path);
+  public static java.nio.file.DirectoryStream newDirectoryStream(j$.nio.file.Path, java.lang.String);
+  public static java.io.InputStream newInputStream(j$.nio.file.Path, j$.nio.file.OpenOption[]);
+  public static java.io.OutputStream newOutputStream(j$.nio.file.Path, j$.nio.file.OpenOption[]);
+  public static boolean notExists(j$.nio.file.Path, j$.nio.file.LinkOption[]);
+  public static byte[] readAllBytes(j$.nio.file.Path);
+  public static java.util.List readAllLines(j$.nio.file.Path, java.nio.charset.Charset);
+  public static j$.nio.file.attribute.BasicFileAttributes readAttributes(j$.nio.file.Path, java.lang.Class, j$.nio.file.LinkOption[]);
+  public static java.util.Map readAttributes(j$.nio.file.Path, java.lang.String, j$.nio.file.LinkOption[]);
+  public static j$.nio.file.Path readSymbolicLink(j$.nio.file.Path);
+  public static j$.nio.file.Path setAttribute(j$.nio.file.Path, java.lang.String, java.lang.Object, j$.nio.file.LinkOption[]);
+  public static j$.nio.file.Path setLastModifiedTime(j$.nio.file.Path, j$.nio.file.attribute.FileTime);
+  public static j$.nio.file.Path setOwner(j$.nio.file.Path, j$.nio.file.attribute.UserPrincipal);
+  public static j$.nio.file.Path setPosixFilePermissions(j$.nio.file.Path, java.util.Set);
+  public static long size(j$.nio.file.Path);
+  public static j$.nio.file.Path walkFileTree(j$.nio.file.Path, java.util.Set, int, j$.nio.file.FileVisitor);
+  public static j$.nio.file.Path write(j$.nio.file.Path, java.lang.Iterable, java.nio.charset.Charset, j$.nio.file.OpenOption[]);
+  public static j$.nio.file.Path write(j$.nio.file.Path, byte[], j$.nio.file.OpenOption[]);
+}
+-keep enum j$.nio.file.LinkOption {
+  j$.nio.file.LinkOption NOFOLLOW_LINKS;
+}
+-keep interface j$.nio.file.OpenOption {
+}
+-keep interface j$.nio.file.Path {
+  public j$.nio.file.Path getFileName();
+  public j$.nio.file.FileSystem getFileSystem();
+  public j$.nio.file.Path getName(int);
+  public int getNameCount();
+  public j$.nio.file.Path getParent();
+  public j$.nio.file.Path getRoot();
+  public boolean isAbsolute();
+  public j$.nio.file.Path normalize();
+  public j$.nio.file.Path relativize(j$.nio.file.Path);
+  public j$.nio.file.Path resolve(j$.nio.file.Path);
+  public j$.nio.file.Path resolve(java.lang.String);
+  public boolean startsWith(j$.nio.file.Path);
+  public boolean startsWith(java.lang.String);
+  public j$.nio.file.Path subpath(int, int);
+  public j$.nio.file.Path toAbsolutePath();
+  public java.io.File toFile();
+  public j$.nio.file.Path toRealPath(j$.nio.file.LinkOption[]);
+  public java.lang.String toString();
+}
+-keep class j$.nio.file.Paths {
+  public static j$.nio.file.Path get(java.lang.String, java.lang.String[]);
+  public static j$.nio.file.Path get(java.net.URI);
+}
+-keep interface j$.nio.file.SecureDirectoryStream {
+  public void deleteDirectory(java.lang.Object);
+  public void deleteFile(java.lang.Object);
+  public j$.nio.file.attribute.FileAttributeView getFileAttributeView(java.lang.Object, java.lang.Class, j$.nio.file.LinkOption[]);
+  public j$.nio.file.SecureDirectoryStream newDirectoryStream(java.lang.Object, j$.nio.file.LinkOption[]);
+}
+-keep class j$.nio.file.SimpleFileVisitor {
+  protected <init>();
+  public j$.nio.file.FileVisitResult postVisitDirectory(java.lang.Object, java.io.IOException);
+  public j$.nio.file.FileVisitResult preVisitDirectory(java.lang.Object, j$.nio.file.attribute.BasicFileAttributes);
+  public j$.nio.file.FileVisitResult visitFile(java.lang.Object, j$.nio.file.attribute.BasicFileAttributes);
+  public j$.nio.file.FileVisitResult visitFileFailed(java.lang.Object, java.io.IOException);
+}
+-keep enum j$.nio.file.StandardCopyOption {
+  j$.nio.file.StandardCopyOption ATOMIC_MOVE;
+  j$.nio.file.StandardCopyOption REPLACE_EXISTING;
+}
+-keep enum j$.nio.file.StandardOpenOption {
+  j$.nio.file.StandardOpenOption APPEND;
+  j$.nio.file.StandardOpenOption CREATE;
+  j$.nio.file.StandardOpenOption CREATE_NEW;
+  j$.nio.file.StandardOpenOption READ;
+  j$.nio.file.StandardOpenOption WRITE;
+}
+-keep class j$.nio.file.attribute.AclEntry$Builder {
+  public j$.nio.file.attribute.AclEntry build();
+  public j$.nio.file.attribute.AclEntry$Builder setFlags(j$.nio.file.attribute.AclEntryFlag[]);
+  public j$.nio.file.attribute.AclEntry$Builder setPermissions(java.util.Set);
+  public j$.nio.file.attribute.AclEntry$Builder setPrincipal(j$.nio.file.attribute.UserPrincipal);
+  public j$.nio.file.attribute.AclEntry$Builder setType(j$.nio.file.attribute.AclEntryType);
+}
+-keep class j$.nio.file.attribute.AclEntry {
+  public static j$.nio.file.attribute.AclEntry$Builder newBuilder();
+}
+-keep enum j$.nio.file.attribute.AclEntryFlag {
+  j$.nio.file.attribute.AclEntryFlag DIRECTORY_INHERIT;
+  j$.nio.file.attribute.AclEntryFlag FILE_INHERIT;
+}
+-keep enum j$.nio.file.attribute.AclEntryPermission {
+}
+-keep enum j$.nio.file.attribute.AclEntryType {
+  j$.nio.file.attribute.AclEntryType ALLOW;
+}
+-keep interface j$.nio.file.attribute.BasicFileAttributeView {
+  public j$.nio.file.attribute.BasicFileAttributes readAttributes();
+}
+-keep interface j$.nio.file.attribute.BasicFileAttributes {
+  public j$.nio.file.attribute.FileTime creationTime();
+  public java.lang.Object fileKey();
+  public boolean isDirectory();
+  public boolean isRegularFile();
+  public boolean isSymbolicLink();
+  public j$.nio.file.attribute.FileTime lastAccessTime();
+  public j$.nio.file.attribute.FileTime lastModifiedTime();
+  public long size();
+}
+-keep interface j$.nio.file.attribute.FileAttribute {
+  public java.lang.String name();
+  public java.lang.Object value();
+}
+-keep interface j$.nio.file.attribute.FileAttributeView {
+}
+-keep class j$.nio.file.attribute.FileTime {
+  public long toMillis();
+}
+-keep enum j$.nio.file.attribute.PosixFilePermission {
+}
+-keep class j$.nio.file.attribute.PosixFilePermissions {
+  public static j$.nio.file.attribute.FileAttribute asFileAttribute(java.util.Set);
+  public static java.util.Set fromString(java.lang.String);
+}
+-keep interface j$.nio.file.attribute.UserPrincipal {
+}
+-keep class j$.nio.file.attribute.UserPrincipalLookupService {
+  public j$.nio.file.attribute.UserPrincipal lookupPrincipalByName(java.lang.String);
+}
+-keep class j$.time.Clock {
+  public j$.time.Instant instant();
+  public static j$.time.Clock systemUTC();
+}
+-keep class j$.time.DateTimeException {
+  public <init>(java.lang.String);
+}
+-keep enum j$.time.DayOfWeek {
+  public java.lang.String getDisplayName(j$.time.format.TextStyle, java.util.Locale);
+  public int getValue();
+  public static j$.time.DayOfWeek of(int);
+  public static j$.time.DayOfWeek[] values();
+}
+-keep class j$.time.Duration {
+  public int compareTo(j$.time.Duration);
+  public int getNano();
+  public long getSeconds();
+  public boolean isNegative();
+  public boolean isZero();
+  public static j$.time.Duration ofMillis(long);
+  public static j$.time.Duration ofSeconds(long, long);
+  public long toMillis();
+  public long toNanos();
+  j$.time.Duration ZERO;
+}
+-keep class j$.time.Instant {
+  public j$.time.OffsetDateTime atOffset(j$.time.ZoneOffset);
+  public j$.time.ZonedDateTime atZone(j$.time.ZoneId);
+  public int compareTo(j$.time.Instant);
+  public long getEpochSecond();
+  public int getNano();
+  public int hashCode();
+  public boolean isAfter(j$.time.Instant);
+  public static j$.time.Instant now();
+  public static j$.time.Instant ofEpochMilli(long);
+  public static j$.time.Instant ofEpochSecond(long);
+  public static j$.time.Instant ofEpochSecond(long, long);
+  public static j$.time.Instant parse(java.lang.CharSequence);
+  public j$.time.Instant plusNanos(long);
+  public j$.time.Instant plusSeconds(long);
+  public long toEpochMilli();
+  public java.lang.String toString();
+  j$.time.Instant EPOCH;
+  j$.time.Instant MAX;
+  j$.time.Instant MIN;
+}
+-keep class j$.time.LocalDate {
+  public j$.time.LocalDateTime atStartOfDay();
+  public j$.time.ZonedDateTime atStartOfDay(j$.time.ZoneId);
+  public j$.time.LocalDateTime atTime(j$.time.LocalTime);
+  public int compareTo(j$.time.chrono.ChronoLocalDate);
+  public java.lang.String format(j$.time.format.DateTimeFormatter);
+  public int getDayOfMonth();
+  public j$.time.DayOfWeek getDayOfWeek();
+  public int getDayOfYear();
+  public j$.time.Month getMonth();
+  public int getMonthValue();
+  public int getYear();
+  public int hashCode();
+  public int lengthOfMonth();
+  public j$.time.LocalDate minusMonths(long);
+  public static j$.time.LocalDate now();
+  public static j$.time.LocalDate of(int, int, int);
+  public static j$.time.LocalDate ofEpochDay(long);
+  public static j$.time.LocalDate parse(java.lang.CharSequence);
+  public static j$.time.LocalDate parse(java.lang.CharSequence, j$.time.format.DateTimeFormatter);
+  public j$.time.LocalDate plusDays(long);
+  public j$.time.LocalDate plusMonths(long);
+  public long toEpochDay();
+  public java.lang.String toString();
+  public long until(j$.time.temporal.Temporal, j$.time.temporal.TemporalUnit);
+  j$.time.LocalDate MAX;
+  j$.time.LocalDate MIN;
+}
+-keep class j$.time.LocalDateTime {
+  public j$.time.ZonedDateTime atZone(j$.time.ZoneId);
+  public int compareTo(j$.time.chrono.ChronoLocalDateTime);
+  public int getDayOfMonth();
+  public j$.time.DayOfWeek getDayOfWeek();
+  public int getDayOfYear();
+  public int getHour();
+  public int getMinute();
+  public j$.time.Month getMonth();
+  public int getMonthValue();
+  public int getNano();
+  public int getSecond();
+  public int getYear();
+  public int hashCode();
+  public j$.time.LocalDateTime minus(long, j$.time.temporal.TemporalUnit);
+  public j$.time.LocalDateTime minusDays(long);
+  public j$.time.LocalDateTime minusYears(long);
+  public static j$.time.LocalDateTime now();
+  public static j$.time.LocalDateTime of(int, int, int, int, int, int, int);
+  public static j$.time.LocalDateTime of(j$.time.LocalDate, j$.time.LocalTime);
+  public static j$.time.LocalDateTime ofInstant(j$.time.Instant, j$.time.ZoneId);
+  public static j$.time.LocalDateTime parse(java.lang.CharSequence);
+  public static j$.time.LocalDateTime parse(java.lang.CharSequence, j$.time.format.DateTimeFormatter);
+  public j$.time.LocalDate toLocalDate();
+  public j$.time.LocalTime toLocalTime();
+  public java.lang.String toString();
+  public j$.time.LocalDateTime truncatedTo(j$.time.temporal.TemporalUnit);
+  j$.time.LocalDateTime MAX;
+  j$.time.LocalDateTime MIN;
+}
+-keep class j$.time.LocalTime {
+  public int compareTo(j$.time.LocalTime);
+  public int getHour();
+  public int getMinute();
+  public int getNano();
+  public int getSecond();
+  public int hashCode();
+  public static j$.time.LocalTime of(int, int, int, int);
+  public static j$.time.LocalTime ofNanoOfDay(long);
+  public static j$.time.LocalTime ofSecondOfDay(long);
+  public static j$.time.LocalTime parse(java.lang.CharSequence);
+  public long toNanoOfDay();
+  public int toSecondOfDay();
+  public java.lang.String toString();
+  j$.time.LocalTime MAX;
+  j$.time.LocalTime MIDNIGHT;
+  j$.time.LocalTime MIN;
+}
+-keep enum j$.time.Month {
+  public int getValue();
+  public static j$.time.Month of(int);
+}
+-keep class j$.time.OffsetDateTime {
+  public static j$.time.OffsetDateTime parse(java.lang.CharSequence);
+  public static j$.time.OffsetDateTime parse(java.lang.CharSequence, j$.time.format.DateTimeFormatter);
+  public j$.time.Instant toInstant();
+}
+-keep class j$.time.Period {
+  public int getDays();
+  public int getMonths();
+  public int getYears();
+  public static j$.time.Period of(int, int, int);
+}
+-keep class j$.time.TimeConversions {
+  public static java.time.Duration convert(j$.time.Duration);
+  public static j$.time.Duration convert(java.time.Duration);
+}
+-keep class j$.time.YearMonth {
+  public j$.time.LocalDate atDay(int);
+  public j$.time.LocalDate atEndOfMonth();
+  public int compareTo(j$.time.YearMonth);
+  public j$.time.Month getMonth();
+  public int getMonthValue();
+  public int getYear();
+  public int hashCode();
+  public int lengthOfMonth();
+  public static j$.time.YearMonth of(int, int);
+  public static j$.time.YearMonth of(int, j$.time.Month);
+  public static j$.time.YearMonth parse(java.lang.CharSequence);
+}
+-keep class j$.time.ZoneId {
+  public static java.util.Set getAvailableZoneIds();
+  public java.lang.String getId();
+  public j$.time.zone.ZoneRules getRules();
+  public int hashCode();
+  public j$.time.ZoneId normalized();
+  public static j$.time.ZoneId of(java.lang.String);
+  public static j$.time.ZoneId systemDefault();
+  public java.lang.String toString();
+}
+-keep class j$.time.ZoneOffset {
+  public static j$.time.ZoneOffset from(j$.time.temporal.TemporalAccessor);
+  public int getTotalSeconds();
+  public int hashCode();
+  public static j$.time.ZoneOffset ofHoursMinutesSeconds(int, int, int);
+  public static j$.time.ZoneOffset ofTotalSeconds(int);
+  public java.lang.String toString();
+  j$.time.ZoneOffset UTC;
+}
+-keep class j$.time.ZonedDateTime {
+  public static j$.time.ZonedDateTime ofLocal(j$.time.LocalDateTime, j$.time.ZoneId, j$.time.ZoneOffset);
+  public static j$.time.ZonedDateTime parse(java.lang.CharSequence, j$.time.format.DateTimeFormatter);
+  public j$.time.LocalDate toLocalDate();
+  public j$.time.ZonedDateTime withDayOfMonth(int);
+}
+-keep interface j$.time.chrono.ChronoLocalDate {
+}
+-keep interface j$.time.chrono.ChronoLocalDateTime {
+  public long toEpochSecond(j$.time.ZoneOffset);
+  public j$.time.Instant toInstant(j$.time.ZoneOffset);
+}
+-keep interface j$.time.chrono.ChronoZonedDateTime {
+  public j$.time.Instant toInstant();
+}
+-keep interface j$.time.chrono.Chronology {
+  public static j$.time.chrono.Chronology ofLocale(java.util.Locale);
+}
+-keep class j$.time.format.DateTimeFormatter {
+  public java.lang.String format(j$.time.temporal.TemporalAccessor);
+  public static j$.time.format.DateTimeFormatter ofLocalizedDate(j$.time.format.FormatStyle);
+  public static j$.time.format.DateTimeFormatter ofLocalizedDateTime(j$.time.format.FormatStyle);
+  public static j$.time.format.DateTimeFormatter ofLocalizedTime(j$.time.format.FormatStyle);
+  public static j$.time.format.DateTimeFormatter ofPattern(java.lang.String);
+  public static j$.time.format.DateTimeFormatter ofPattern(java.lang.String, java.util.Locale);
+  public java.lang.Object parse(java.lang.CharSequence, j$.time.temporal.TemporalQuery);
+  public j$.time.format.DateTimeFormatter withDecimalStyle(j$.time.format.DecimalStyle);
+  public j$.time.format.DateTimeFormatter withLocale(java.util.Locale);
+}
+-keep class j$.time.format.DateTimeFormatterBuilder {
+  public <init>();
+  public j$.time.format.DateTimeFormatterBuilder appendLiteral(char);
+  public j$.time.format.DateTimeFormatterBuilder appendOffset(java.lang.String, java.lang.String);
+  public j$.time.format.DateTimeFormatterBuilder appendOffsetId();
+  public j$.time.format.DateTimeFormatterBuilder appendValue(j$.time.temporal.TemporalField, int);
+  public j$.time.format.DateTimeFormatterBuilder appendValue(j$.time.temporal.TemporalField, int, int, j$.time.format.SignStyle);
+  public static java.lang.String getLocalizedDateTimePattern(j$.time.format.FormatStyle, j$.time.format.FormatStyle, j$.time.chrono.Chronology, java.util.Locale);
+  public j$.time.format.DateTimeFormatterBuilder parseCaseInsensitive();
+  public j$.time.format.DateTimeFormatter toFormatter();
+}
+-keep class j$.time.format.DateTimeParseException {
+}
+-keep class j$.time.format.DecimalStyle {
+  public static j$.time.format.DecimalStyle of(java.util.Locale);
+}
+-keep enum j$.time.format.FormatStyle {
+  j$.time.format.FormatStyle SHORT;
+}
+-keep enum j$.time.format.SignStyle {
+  j$.time.format.SignStyle EXCEEDS_PAD;
+}
+-keep enum j$.time.format.TextStyle {
+  j$.time.format.TextStyle FULL;
+  j$.time.format.TextStyle NARROW;
+}
+-keep enum j$.time.temporal.ChronoField {
+  j$.time.temporal.ChronoField MONTH_OF_YEAR;
+  j$.time.temporal.ChronoField YEAR;
+}
+-keep enum j$.time.temporal.ChronoUnit {
+  public j$.time.Duration getDuration();
+  public boolean isDateBased();
+  j$.time.temporal.ChronoUnit DAYS;
+  j$.time.temporal.ChronoUnit HOURS;
+  j$.time.temporal.ChronoUnit MILLIS;
+  j$.time.temporal.ChronoUnit MINUTES;
+  j$.time.temporal.ChronoUnit MONTHS;
+  j$.time.temporal.ChronoUnit SECONDS;
+  j$.time.temporal.ChronoUnit WEEKS;
+  j$.time.temporal.ChronoUnit YEARS;
+}
+-keep interface j$.time.temporal.Temporal {
+}
+-keep interface j$.time.temporal.TemporalAccessor {
+}
+-keep interface j$.time.temporal.TemporalField {
+}
+-keep interface j$.time.temporal.TemporalQuery {
+  public java.lang.Object queryFrom(j$.time.temporal.TemporalAccessor);
+}
+-keep interface j$.time.temporal.TemporalUnit {
+}
+-keep class j$.time.temporal.WeekFields {
+  public j$.time.DayOfWeek getFirstDayOfWeek();
+  public static j$.time.temporal.WeekFields of(java.util.Locale);
+}
+-keep class j$.time.zone.ZoneRules {
+  public j$.time.ZoneOffset getOffset(j$.time.Instant);
+  public boolean isFixedOffset();
+}
+-keep class j$.util.Base64$Decoder {
+  public byte[] decode(java.lang.String);
+}
+-keep class j$.util.Base64$Encoder {
+  public java.lang.String encodeToString(byte[]);
+}
+-keep class j$.util.Base64 {
+  public static j$.util.Base64$Decoder getUrlDecoder();
+  public static j$.util.Base64$Encoder getUrlEncoder();
+}
+-keep class j$.util.DateRetargetClass {
+  public static j$.time.Instant toInstant(java.util.Date);
+}
+-keep class j$.util.DesugarDate {
+  public static java.util.Date from(j$.time.Instant);
+}
+-keep class j$.util.DesugarTimeZone {
+  public static java.util.TimeZone getTimeZone(java.lang.String);
+}
+-keep class j$.util.TimeZoneRetargetClass {
+  public static j$.time.ZoneId toZoneId(java.util.TimeZone);
+}
+-keep class j$.util.stream.DesugarCollectors {
+  public static java.util.stream.Collector toUnmodifiableList();
+}
+-keep interface java.nio.file.DirectoryStream {
+  public java.util.Iterator iterator();
+}
+-keep class java.nio.file.FileAlreadyExistsException {
+}
+-keep class java.nio.file.FileSystemException {
+  public <init>(java.lang.String);
+  public <init>(java.lang.String, java.lang.String, java.lang.String);
+  public java.lang.String getMessage();
+}
+-keep class java.nio.file.FileSystemLoopException {
+  public <init>(java.lang.String);
+}
+-keep class java.nio.file.InvalidPathException {
+  public <init>(java.lang.String, java.lang.String);
+}
+-keep class java.nio.file.NoSuchFileException {
+  public <init>(java.lang.String, java.lang.String, java.lang.String);
+}

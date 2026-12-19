@@ -149,12 +149,14 @@
     scheduleUpdate();
     window.addEventListener("playback-changed", scheduleUpdate);
     window.addEventListener("discord-config-changed", scheduleUpdate);
+    window.addEventListener("together-changed", scheduleUpdate);
     const timer = setInterval(() => void update(), 5000);
     return () => {
       alive = false;
       if (debounceTimer !== null) clearTimeout(debounceTimer);
       window.removeEventListener("playback-changed", scheduleUpdate);
       window.removeEventListener("discord-config-changed", scheduleUpdate);
+      window.removeEventListener("together-changed", scheduleUpdate);
       clearInterval(timer);
       void invoke("discord_clear").catch(() => {});
     };

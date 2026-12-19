@@ -1,0 +1,8 @@
+app.sela.android.app-pngs-0 D:\landing\android-native\app\build\generated\res\pngs\release
+app.sela.android.app-updated_navigation_xml-1 D:\landing\android-native\app\build\generated\updated_navigation_xml\release
+app.sela.android.app-packageReleaseResources-2 D:\landing\android-native\app\build\intermediates\incremental\release\packageReleaseResources\merged.dir
+app.sela.android.app-packageReleaseResources-3 D:\landing\android-native\app\build\intermediates\incremental\release\packageReleaseResources\stripped.dir
+app.sela.android.app-release-4 D:\landing\android-native\app\build\intermediates\merged_res\release\mergeReleaseResources
+app.sela.android.app-main-5 D:\landing\android-native\app\src\main\res
+app.sela.android.app-release-6 D:\landing\android-native\app\src\release\res
+gradleHome-0 C:\Users\FERDY\.gradle

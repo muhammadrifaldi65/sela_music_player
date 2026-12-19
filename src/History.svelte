@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { i18n, t, errorText } from "./i18n.svelte";
-  import { playTrack } from "./playback.svelte";
+  import { playTrack, playback } from "./playback.svelte";
   import Replay from "./Replay.svelte";
 
   type Listen = {
@@ -121,9 +121,11 @@
       <section class="history-group">
         <h3>{date}</h3>
         {#each items as row, idx (row.id)}
+          {@const isPlaying = (playback.current?.track.id ?? playback.state?.track?.id) === row.video_id}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
           <article
             class="history-row"
+            class:is-playing={isPlaying}
             onclick={() =>
               void playTrack({
                 id: row.video_id,
@@ -138,7 +140,18 @@
               alt=""
             />
             <div>
-              <strong>{row.title}</strong>
+              <strong class="history-title-line">
+                {#if isPlaying}
+                  <span
+                    class="sela-eq-bars"
+                    class:is-paused={Boolean(playback.state?.paused)}
+                    aria-hidden="true"
+                  >
+                    <i></i><i></i><i></i>
+                  </span>
+                {/if}
+                <span>{row.title}</span>
+              </strong>
               <p>
                 {row.artist}
                 <span class="history-desktop-time">

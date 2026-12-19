@@ -1,0 +1,106 @@
+[
+    {
+        "merged": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-debug-52:\\mipmap-xxxhdpi_ic_launcher_round.png.flat",
+        "source": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-main-54:\\mipmap-xxxhdpi\\ic_launcher_round.png"
+    },
+    {
+        "merged": "app.sela.android.app-debug-52:/font_sf_pro_display_semibold.otf.flat",
+        "source": "app.sela.android.app-main-54:/font/sf_pro_display_semibold.otf"
+    },
+    {
+        "merged": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-debug-52:\\mipmap-xxhdpi_ic_launcher.png.flat",
+        "source": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-main-54:\\mipmap-xxhdpi\\ic_launcher.png"
+    },
+    {
+        "merged": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-debug-52:\\mipmap-xxxhdpi_ic_launcher.png.flat",
+        "source": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-main-54:\\mipmap-xxxhdpi\\ic_launcher.png"
+    },
+    {
+        "merged": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-debug-52:\\mipmap-anydpi-v26_ic_launcher_round.xml.flat",
+        "source": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-main-54:\\mipmap-anydpi-v26\\ic_launcher_round.xml"
+    },
+    {
+        "merged": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-debug-52:\\mipmap-mdpi_ic_launcher_round.png.flat",
+        "source": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-main-54:\\mipmap-mdpi\\ic_launcher_round.png"
+    },
+    {
+        "merged": "app.sela.android.app-debug-52:/font_sf_pro_display_heavy.otf.flat",
+        "source": "app.sela.android.app-main-54:/font/sf_pro_display_heavy.otf"
+    },
+    {
+        "merged": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-debug-52:\\drawable_ic_launcher_background.xml.flat",
+        "source": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-main-54:\\drawable\\ic_launcher_background.xml"
+    },
+    {
+        "merged": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-debug-52:\\mipmap-xhdpi_ic_launcher_foreground.png.flat",
+        "source": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-main-54:\\mipmap-xhdpi\\ic_launcher_foreground.png"
+    },
+    {
+        "merged": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-debug-52:\\mipmap-hdpi_ic_launcher.png.flat",
+        "source": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-main-54:\\mipmap-hdpi\\ic_launcher.png"
+    },
+    {
+        "merged": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-debug-52:\\mipmap-xxhdpi_ic_launcher_foreground.png.flat",
+        "source": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-main-54:\\mipmap-xxhdpi\\ic_launcher_foreground.png"
+    },
+    {
+        "merged": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-debug-52:\\mipmap-xhdpi_ic_launcher.png.flat",
+        "source": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-main-54:\\mipmap-xhdpi\\ic_launcher.png"
+    },
+    {
+        "merged": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-debug-52:\\mipmap-hdpi_ic_launcher_round.png.flat",
+        "source": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-main-54:\\mipmap-hdpi\\ic_launcher_round.png"
+    },
+    {
+        "merged": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-debug-52:\\mipmap-xhdpi_ic_launcher_round.png.flat",
+        "source": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-main-54:\\mipmap-xhdpi\\ic_launcher_round.png"
+    },
+    {
+        "merged": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-debug-52:\\xml_file_paths.xml.flat",
+        "source": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-main-54:\\xml\\file_paths.xml"
+    },
+    {
+        "merged": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-debug-52:\\mipmap-mdpi_ic_launcher.png.flat",
+        "source": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-main-54:\\mipmap-mdpi\\ic_launcher.png"
+    },
+    {
+        "merged": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-debug-52:\\drawable_ic_stat_sela.xml.flat",
+        "source": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-main-54:\\drawable\\ic_stat_sela.xml"
+    },
+    {
+        "merged": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-debug-52:\\mipmap-anydpi-v26_ic_launcher.xml.flat",
+        "source": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-main-54:\\mipmap-anydpi-v26\\ic_launcher.xml"
+    },
+    {
+        "merged": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-debug-52:\\mipmap-mdpi_ic_launcher_foreground.png.flat",
+        "source": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-main-54:\\mipmap-mdpi\\ic_launcher_foreground.png"
+    },
+    {
+        "merged": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-debug-52:\\mipmap-xxxhdpi_ic_launcher_foreground.png.flat",
+        "source": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-main-54:\\mipmap-xxxhdpi\\ic_launcher_foreground.png"
+    },
+    {
+        "merged": "app.sela.android.app-debug-52:/font_sf_pro_display_regular.otf.flat",
+        "source": "app.sela.android.app-main-54:/font/sf_pro_display_regular.otf"
+    },
+    {
+        "merged": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-debug-52:\\drawable-v24_ic_launcher_foreground.xml.flat",
+        "source": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-main-54:\\drawable-v24\\ic_launcher_foreground.xml"
+    },
+    {
+        "merged": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-debug-52:\\mipmap-xxhdpi_ic_launcher_round.png.flat",
+        "source": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-main-54:\\mipmap-xxhdpi\\ic_launcher_round.png"
+    },
+    {
+        "merged": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-debug-52:\\mipmap-hdpi_ic_launcher_foreground.png.flat",
+        "source": "C:\\Users\\FERDY\\.gradle\\daemon\\9.6.1\\app.sela.android.app-main-54:\\mipmap-hdpi\\ic_launcher_foreground.png"
+    },
+    {
+        "merged": "app.sela.android.app-debug-52:/font_sf_pro_display_medium.otf.flat",
+        "source": "app.sela.android.app-main-54:/font/sf_pro_display_medium.otf"
+    },
+    {
+        "merged": "app.sela.android.app-debug-52:/font_sf_pro_display_bold.otf.flat",
+        "source": "app.sela.android.app-main-54:/font/sf_pro_display_bold.otf"
+    }
+]

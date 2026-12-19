@@ -11,6 +11,7 @@
     type Entry,
     type PlaybackState,
   } from "./playback.svelte";
+  import { trackArtworkUrl } from "./artwork";
   import Icon from "./Icon.svelte";
   import SelaIcon from "./SelaIcon.svelte";
   import Discord from "./Discord.svelte";
@@ -21,6 +22,7 @@
     submitTrackFeedback,
   } from "./genreDiscovery.svelte";
   import { formatSleepCountdown, sleepTimer } from "./sleepTimer.svelte";
+  import { togetherStore } from "./togetherStore.svelte";
   import { getSavedSession, resumeSavedSession } from "./lastSession";
   import { toggleMuteVolume } from "./shortcuts";
   import { showToast } from "./toast.svelte";
@@ -33,6 +35,7 @@
     onOpenEqualizer,
     onOpenKaraoke,
     onOpenSleepTimer,
+    onOpenTogether,
     onToggleMiniPlayer,
   }: {
     queueOpen?: boolean;
@@ -40,6 +43,7 @@
     onOpenEqualizer?: () => void;
     onOpenKaraoke?: () => void;
     onOpenSleepTimer?: () => void;
+    onOpenTogether?: () => void;
     onToggleMiniPlayer?: () => void;
   } = $props();
 
@@ -499,11 +503,19 @@
     >
       <div class="now-playing-art-wrap">
         {#if current && !isLocalTrack}
-          <img
-            src={`https://i.ytimg.com/vi/${current.id}/hqdefault.jpg`}
-            alt=""
-            draggable="false"
-          />
+          {@const barArt = trackArtworkUrl(current, "hqdefault") || pbState.audioInfo?.artworkUrl || ""}
+          {#if barArt}
+            <img
+              src={barArt}
+              alt=""
+              draggable="false"
+              referrerpolicy="no-referrer"
+            />
+          {:else}
+            <div class="empty-art">
+              <SelaIcon size={22} />
+            </div>
+          {/if}
         {:else if current}
           <div class="empty-art">
             <SelaIcon size={22} />
@@ -851,6 +863,41 @@
               stroke="none"
             />
           </svg>
+        </button>
+      {/if}
+
+      {#if onOpenTogether}
+        {@const togetherLive = Boolean(togetherStore.room || togetherStore.remote)}
+        <button
+          class={`icon-button together-icon-btn ${togetherLive ? "is-live" : ""}`}
+          aria-label={t("Dengar Bareng & Remote HP")}
+          title={togetherStore.room
+            ? `${t("Dengar Bareng")}: ${togetherStore.room.roomCode} (${togetherStore.room.listeners.length})`
+            : togetherStore.remote
+              ? `${t("Remote HP (Wi-Fi)")}: PIN ${togetherStore.remote.pin}`
+              : t("Dengar Bareng & Remote HP")}
+          aria-pressed={togetherLive}
+          onclick={onOpenTogether}
+        >
+          <svg
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.85"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+            <circle cx="9" cy="7" r="3.5" />
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+            <path d="M16 3.13a3.5 3.5 0 0 1 0 6.75" />
+          </svg>
+          {#if togetherLive}
+            <span class="together-btn-dot" aria-hidden="true"></span>
+          {/if}
         </button>
       {/if}
 

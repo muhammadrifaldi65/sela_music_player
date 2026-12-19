@@ -1,8 +1,12 @@
+#[cfg(target_os = "android")]
+mod android_jni;
 #[cfg(not(target_os = "android"))]
 mod audio_fx;
 mod backup;
 mod blocked;
+mod canvas;
 mod channel;
+mod comments;
 mod community;
 #[cfg(not(target_os = "android"))]
 mod data_management;
@@ -35,10 +39,15 @@ mod recommendations;
 mod scrobbling;
 mod settings;
 mod smart_mix;
+mod sources;
 mod suggestions;
 #[cfg(not(target_os = "android"))]
 mod smtc;
+#[cfg(not(target_os = "android"))]
+mod stream_proxy;
 mod sync;
+#[cfg(not(target_os = "android"))]
+mod together;
 mod updater;
 #[cfg(not(target_os = "android"))]
 mod video_surface;
@@ -69,7 +78,7 @@ pub(crate) fn http_client() -> &'static reqwest::Client {
     })
 }
 
-struct Store(Arc<Mutex<Connection>>);
+pub(crate) struct Store(pub(crate) Arc<Mutex<Connection>>);
 #[derive(Serialize, Deserialize)]
 struct Playlist {
     id: i64,
@@ -330,11 +339,12 @@ async fn start_song_radio(
         (r, c)
     };
     let ytm_auth_hdr = ytm_cookie.as_deref().and_then(ytm_auth::sapisidhash_header);
-    let candidates = recommendations::radio_with_auth(
-        &track.id,
+    let candidates = recommendations::radio_for_track(
+        &track,
         &region,
         ytm_cookie.as_deref(),
         ytm_auth_hdr.as_deref(),
+        &store,
     )
     .await?;
     let mut tracks = vec![track.clone()];
@@ -622,6 +632,7 @@ pub fn run() {
         #[cfg(not(target_os = "android"))]
         local_library::initialize(&db)?;
         settings::initialize(&db)?;
+        sources::initialize(&db)?;
         let _ = db.execute_batch(
             "CREATE INDEX IF NOT EXISTS idx_history_played_at ON history(played_at DESC, id DESC);
              CREATE INDEX IF NOT EXISTS idx_history_video_id ON history(video_id);
@@ -674,6 +685,7 @@ pub fn run() {
         save_queue_as_playlist,
         updater::check_app_update,
         updater::update_download_progress,
+        updater::download_and_install_update,
         reorder_queue,
         remove_queue_entry,
         select_queue_entry,
@@ -695,6 +707,13 @@ pub fn run() {
         play_offline_tracks,
         play_tracks_now,
         channel::inspect_channel,
+        channel::browse_channel_collection,
+        channel::toggle_channel_subscribe,
+        comments::get_track_comments,
+        comments::get_comments_page,
+        comments::get_comment_replies,
+        comments::post_track_comment,
+        comments::post_comment_reply,
         smart_mix::smart_mixes,
         lyrics_translate::translate_lyric_lines,
         fetch_artwork_data_url,
@@ -730,6 +749,7 @@ pub fn run() {
         set_island_pinned,
         restore_from_island,
         dismiss_island,
+        set_true_fullscreen,
         set_mini_player,
         set_mini_compact,
         settings::get_app_settings,
@@ -745,7 +765,6 @@ pub fn run() {
         data_management::export_playlists,
         data_management::import_playlists,
         data_management::delete_listening_history,
-        updater::download_and_install_update,
         updater::open_external_url,
         local_library::scan_local_library,
         local_library::pick_local_folder,
@@ -763,7 +782,27 @@ pub fn run() {
         ytm_auth::ytm_open_login,
         ytm_auth::ytm_sign_in_cookie,
         ytm_auth::ytm_sync_library,
-        ytm_auth::ytm_logout
+        ytm_auth::ytm_logout,
+        sources::list_audio_sources,
+        sources::add_addon_source,
+        sources::toggle_audio_source,
+        sources::remove_audio_source,
+        sources::test_audio_source,
+        sources::resolve_lossless_stream,
+        sources::source_home_feed,
+        sources::search_multi_source,
+        sources::list_track_stream_options,
+        play_direct_stream,
+        switch_active_stream,
+        canvas::get_animated_canvas,
+        together::together_start_host,
+        together::together_join_room,
+        together::together_state,
+        together::together_send_chat,
+        together::together_stop,
+        together::remote_start,
+        together::remote_status,
+        together::remote_stop
     ]);
     #[cfg(target_os = "android")]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -797,6 +836,7 @@ pub fn run() {
         save_queue_as_playlist,
         updater::check_app_update,
         updater::update_download_progress,
+        updater::download_and_install_update,
         reorder_queue,
         remove_queue_entry,
         select_queue_entry,
@@ -818,6 +858,13 @@ pub fn run() {
         play_offline_tracks,
         play_tracks_now,
         channel::inspect_channel,
+        channel::browse_channel_collection,
+        channel::toggle_channel_subscribe,
+        comments::get_track_comments,
+        comments::get_comments_page,
+        comments::get_comment_replies,
+        comments::post_track_comment,
+        comments::post_comment_reply,
         smart_mix::smart_mixes,
         lyrics_translate::translate_lyric_lines,
         fetch_artwork_data_url,
@@ -856,7 +903,17 @@ pub fn run() {
         ytm_auth::ytm_open_login,
         ytm_auth::ytm_sign_in_cookie,
         ytm_auth::ytm_sync_library,
-        ytm_auth::ytm_logout
+        ytm_auth::ytm_logout,
+        sources::list_audio_sources,
+        sources::add_addon_source,
+        sources::toggle_audio_source,
+        sources::remove_audio_source,
+        sources::test_audio_source,
+        sources::resolve_lossless_stream,
+        sources::source_home_feed,
+        sources::search_multi_source,
+        sources::list_track_stream_options,
+        canvas::get_animated_canvas
     ]);
     builder
         .run(tauri::generate_context!())

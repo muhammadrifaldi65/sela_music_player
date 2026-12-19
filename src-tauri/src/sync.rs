@@ -272,6 +272,17 @@ pub fn merge_payload(db: &mut Connection, payload: SyncPayload) -> Result<SyncIm
     })
 }
 
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 fn parse_pin_from_request(request: &str) -> Option<String> {
     let first_line = request.lines().next()?;
     let path = first_line.split_whitespace().nth(1)?;
@@ -288,6 +299,10 @@ fn parse_pin_from_request(request: &str) -> Option<String> {
 
 #[tauri::command]
 pub fn sync_start_host(store: tauri::State<Store>) -> Result<SyncHostInfo, String> {
+    sync_start_host_core(&store)
+}
+
+pub(crate) fn sync_start_host_core(store: &Store) -> Result<SyncHostInfo, String> {
     let payload = {
         let db = store.0.lock().map_err(|e| e.to_string())?;
         build_payload(&db)?
@@ -321,6 +336,7 @@ pub fn sync_start_host(store: tauri::State<Store>) -> Result<SyncHostInfo, Strin
 
     std::thread::spawn(move || {
         let deadline = std::time::Instant::now() + Duration::from_secs(300);
+        let mut failed_attempts = 0u32;
         while !stop_thread.load(Ordering::SeqCst) && std::time::Instant::now() < deadline {
             match listener.accept() {
                 Ok((mut stream, _)) => {
@@ -329,7 +345,11 @@ pub fn sync_start_host(store: tauri::State<Store>) -> Result<SyncHostInfo, Strin
                     let mut buf = [0u8; 2048];
                     if let Ok(n) = stream.read(&mut buf) {
                         let req = String::from_utf8_lossy(&buf[..n]);
-                        if parse_pin_from_request(&req).as_deref() == Some(pin_thread.as_str()) {
+                        let provided = parse_pin_from_request(&req);
+                        let pin_ok = provided
+                            .as_deref()
+                            .is_some_and(|p| constant_time_eq(p.as_bytes(), pin_thread.as_bytes()));
+                        if pin_ok {
                             let header = format!(
                                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                                 body_arc.len()
@@ -337,6 +357,13 @@ pub fn sync_start_host(store: tauri::State<Store>) -> Result<SyncHostInfo, Strin
                             let _ = stream.write_all(header.as_bytes());
                             let _ = stream.write_all(&body_arc);
                         } else {
+                            failed_attempts += 1;
+                            if failed_attempts >= 8 {
+                                let resp = b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 17\r\nConnection: close\r\n\r\nToo many attempts";
+                                let _ = stream.write_all(resp);
+                                stop_thread.store(true, Ordering::SeqCst);
+                                break;
+                            }
                             let resp = b"HTTP/1.1 403 Forbidden\r\nContent-Length: 11\r\nConnection: close\r\n\r\nInvalid PIN";
                             let _ = stream.write_all(resp);
                         }
@@ -399,6 +426,14 @@ pub async fn sync_pull_from_host(
     address: String,
     pin: String,
     store: tauri::State<'_, Store>,
+) -> Result<SyncImportSummary, String> {
+    sync_pull_from_host_core(address, pin, &store).await
+}
+
+pub(crate) async fn sync_pull_from_host_core(
+    address: String,
+    pin: String,
+    store: &Store,
 ) -> Result<SyncImportSummary, String> {
     let raw = address.trim();
     let (host_port, resolved_pin) = if let Some(rest) = raw.strip_prefix("sela-sync://") {

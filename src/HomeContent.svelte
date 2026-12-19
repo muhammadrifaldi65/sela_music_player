@@ -59,8 +59,7 @@
     shelf?.scrollBy({
       left: direction * shelf.clientWidth,
       behavior:
-        document.documentElement.dataset.animations === "false" ||
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        document.documentElement.dataset.animations === "false"
           ? "instant"
           : "smooth",
     });
@@ -385,7 +384,14 @@
 
   <div class="home-topbar">
     <div class="home-chips" aria-label={t("Filter Home")} use:dragScroll>
-      {#each ["Semua", "Untuk kamu", "New releases", "Trending", "Putar lagi", "Koleksi"] as label (label)}
+      {#each [
+        "Semua",
+        "Untuk kamu",
+        "New releases",
+        "Trending",
+        "Putar lagi",
+        "Koleksi",
+      ] as label (label)}
         <button aria-pressed={filter === label} onclick={() => (filter = label)}>
           {t(label)}
         </button>

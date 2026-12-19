@@ -8,6 +8,50 @@ fn default_true() -> bool {
     true
 }
 
+fn default_theme_preset() -> String {
+    "obsidian".into()
+}
+
+fn default_layout_style() -> String {
+    "classic".into()
+}
+
+fn default_card_style() -> String {
+    "soft".into()
+}
+
+fn default_scrubber_style() -> String {
+    "minimal".into()
+}
+
+fn default_font_preset() -> String {
+    "modern".into()
+}
+
+fn default_cover_style() -> String {
+    "rounded".into()
+}
+
+fn default_wifi_quality() -> String {
+    "lossless".into()
+}
+
+fn default_mobile_quality() -> String {
+    "high".into()
+}
+
+fn default_playback_speed() -> f64 {
+    1.0
+}
+
+fn default_eq_preset() -> String {
+    "flat".into()
+}
+
+fn default_eq_bands() -> Vec<f64> {
+    vec![0.0, 0.0, 0.0, 0.0, 0.0]
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Appearance {
@@ -21,6 +65,24 @@ pub struct Appearance {
     pub animations: bool,
     #[serde(default)]
     pub ambient_glow: bool,
+    #[serde(default)]
+    pub adaptive_accent: bool,
+    #[serde(default)]
+    pub lite_glass: bool,
+    #[serde(default = "default_theme_preset")]
+    pub theme_preset: String,
+    #[serde(default = "default_layout_style")]
+    pub layout_style: String,
+    #[serde(default = "default_card_style")]
+    pub card_style: String,
+    #[serde(default = "default_scrubber_style")]
+    pub scrubber_style: String,
+    #[serde(default = "default_font_preset")]
+    pub font_preset: String,
+    #[serde(default = "default_cover_style")]
+    pub cover_style: String,
+    #[serde(default)]
+    pub studio_grain: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -57,6 +119,34 @@ pub struct AppSettings {
     pub prevent_sleep: bool,
     #[serde(default)]
     pub auto_pause_other_apps: bool,
+    #[serde(default = "default_true")]
+    pub dynamic_island: bool,
+    #[serde(default = "default_wifi_quality")]
+    pub wifi_quality: String,
+    #[serde(default = "default_mobile_quality")]
+    pub mobile_quality: String,
+    #[serde(default)]
+    pub crossfade_sec: u8,
+    #[serde(default)]
+    pub automix: bool,
+    #[serde(default = "default_playback_speed")]
+    pub playback_speed: f64,
+    #[serde(default)]
+    pub skip_silence: bool,
+    #[serde(default)]
+    pub normalize_loudness: bool,
+    #[serde(default = "default_true")]
+    pub animated_canvas: bool,
+    #[serde(default = "default_true")]
+    pub show_external_home: bool,
+    #[serde(default)]
+    pub eq_enabled: bool,
+    #[serde(default = "default_eq_preset")]
+    pub eq_preset: String,
+    #[serde(default = "default_eq_bands")]
+    pub eq_bands: Vec<f64>,
+    #[serde(default)]
+    pub bass_boost: u8,
     pub appearance: Appearance,
     pub hotkeys: Hotkeys,
 }
@@ -72,6 +162,20 @@ impl Default for AppSettings {
             initial_volume: 80.0,
             prevent_sleep: true,
             auto_pause_other_apps: false,
+            dynamic_island: true,
+            wifi_quality: default_wifi_quality(),
+            mobile_quality: default_mobile_quality(),
+            crossfade_sec: 0,
+            automix: false,
+            playback_speed: default_playback_speed(),
+            skip_silence: false,
+            normalize_loudness: false,
+            animated_canvas: true,
+            show_external_home: true,
+            eq_enabled: false,
+            eq_preset: default_eq_preset(),
+            eq_bands: default_eq_bands(),
+            bass_boost: 0,
             appearance: Appearance {
                 accent: "#a8c9f5".into(),
                 background: "#121316".into(),
@@ -82,6 +186,15 @@ impl Default for AppSettings {
                 text_size: 16.0,
                 animations: true,
                 ambient_glow: false,
+                adaptive_accent: false,
+                lite_glass: false,
+                theme_preset: default_theme_preset(),
+                layout_style: default_layout_style(),
+                card_style: default_card_style(),
+                scrubber_style: default_scrubber_style(),
+                font_preset: default_font_preset(),
+                cover_style: default_cover_style(),
+                studio_grain: false,
             },
             hotkeys: Hotkeys {
                 enabled: false,
@@ -108,6 +221,17 @@ fn validate(s: &AppSettings) -> Result<(), String> {
     if !s.initial_volume.is_finite() || !(0.0..=100.0).contains(&s.initial_volume) {
         return Err("SETTINGS_VOLUME".into());
     }
+    if !["lossless", "high", "standard", "saver"].contains(&s.wifi_quality.as_str())
+        || !["lossless", "high", "standard", "saver"].contains(&s.mobile_quality.as_str())
+    {
+        return Err("SETTINGS_QUALITY".into());
+    }
+    if s.crossfade_sec > 12 || s.bass_boost > 100 {
+        return Err("SETTINGS_AUDIO".into());
+    }
+    if !s.playback_speed.is_finite() || !(0.5..=2.0).contains(&s.playback_speed) {
+        return Err("SETTINGS_AUDIO".into());
+    }
     let a = &s.appearance;
     for color in [&a.accent, &a.background] {
         if color.len() != 7
@@ -127,6 +251,36 @@ fn validate(s: &AppSettings) -> Result<(), String> {
         if !value.is_finite() || !(min..=max).contains(&value) {
             return Err("SETTINGS_APPEARANCE".into());
         }
+    }
+    if ![
+        "liquid_glass",
+        "obsidian",
+        "midnight",
+        "sakura",
+        "emerald",
+        "sunset",
+        "nordic",
+        "oled",
+        "custom",
+    ]
+    .contains(&a.theme_preset.as_str())
+    {
+        return Err("SETTINGS_APPEARANCE".into());
+    }
+    if !["classic", "compact", "editorial"].contains(&a.layout_style.as_str()) {
+        return Err("SETTINGS_APPEARANCE".into());
+    }
+    if !["soft", "sharp", "glass"].contains(&a.card_style.as_str()) {
+        return Err("SETTINGS_APPEARANCE".into());
+    }
+    if !["minimal", "glow", "waveform"].contains(&a.scrubber_style.as_str()) {
+        return Err("SETTINGS_APPEARANCE".into());
+    }
+    if !["modern", "editorial", "mono"].contains(&a.font_preset.as_str()) {
+        return Err("SETTINGS_APPEARANCE".into());
+    }
+    if !["rounded", "vinyl", "disc"].contains(&a.cover_style.as_str()) {
+        return Err("SETTINGS_APPEARANCE".into());
     }
     let bindings = s.hotkeys.bindings();
     for (index, binding) in bindings.iter().enumerate() {
@@ -166,7 +320,7 @@ pub fn read_settings(db: &Connection) -> Result<AppSettings, String> {
     validate(&settings)?;
     Ok(settings)
 }
-fn persist(db: &mut Connection, settings: &AppSettings) -> Result<(), String> {
+pub(crate) fn persist(db: &mut Connection, settings: &AppSettings) -> Result<(), String> {
     validate(settings)?;
     let raw = serde_json::to_string(settings).map_err(|_| "SETTINGS_WRITE")?;
     let tx = db.transaction().map_err(|_| "SETTINGS_WRITE")?;
@@ -306,7 +460,12 @@ pub fn save_app_settings(
     *current = settings.clone();
     drop(current);
     #[cfg(not(target_os = "android"))]
-    crate::win_native::refresh_inhibit_from_settings(&app, crate::desktop::is_currently_playing(&app));
+    {
+        crate::win_native::refresh_inhibit_from_settings(&app, crate::desktop::is_currently_playing(&app));
+        if !settings.dynamic_island {
+            crate::desktop::hide_island(&app);
+        }
+    }
     if let Some(status) = app.try_state::<SettingsStatus>() {
         if let Ok(mut status) = status.0.lock() {
             *status = None;
@@ -338,6 +497,12 @@ pub fn record_history(app: &tauri::AppHandle) -> bool {
         .lock()
         .map(|s| s.record_history)
         .unwrap_or(false)
+}
+#[cfg(not(target_os = "android"))]
+pub fn dynamic_island_enabled(app: &tauri::AppHandle) -> bool {
+    app.try_state::<SettingsState>()
+        .and_then(|s| s.0.lock().ok().map(|g| g.dynamic_island))
+        .unwrap_or(true)
 }
 #[cfg(not(target_os = "android"))]
 pub fn notify(app: &tauri::AppHandle, title: &str, artist: &str) {

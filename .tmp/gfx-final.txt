@@ -1,0 +1,70 @@
+Applications Graphics Acceleration Info:
+Uptime: 123416590 Realtime: 134128090
+
+** Graphics info for pid 5110 [app.sela.desktop] **
+
+Stats since: 123411153310524ns
+Total frames rendered: 375
+Janky frames: 23 (6.13%)
+Janky frames (legacy): 258 (68.80%)
+50th percentile: 26ms
+90th percentile: 36ms
+95th percentile: 42ms
+99th percentile: 73ms
+Number Missed Vsync: 2
+Number High input latency: 671
+Number Slow UI thread: 17
+Number Slow bitmap uploads: 1
+Number Slow issue draw commands: 13
+Number Frame deadline missed: 23
+Number Frame deadline missed (legacy): 18
+HISTOGRAM: 5ms=0 6ms=0 7ms=11 8ms=3 9ms=7 10ms=7 11ms=2 12ms=6 13ms=2 14ms=12 15ms=17 16ms=11 17ms=10 18ms=10 19ms=10 20ms=12 21ms=11 22ms=15 23ms=6 24ms=15 25ms=17 26ms=15 27ms=18 28ms=19 29ms=26 30ms=11 31ms=16 32ms=17 34ms=16 36ms=16 38ms=10 40ms=8 42ms=6 44ms=6 46ms=0 48ms=2 53ms=1 57ms=0 61ms=0 65ms=0 69ms=0 73ms=1 77ms=0 81ms=0 85ms=0 89ms=2 93ms=1 97ms=0 101ms=0 105ms=0 109ms=0 113ms=0 117ms=0 121ms=0 125ms=0 129ms=0 133ms=0 150ms=0 200ms=0 250ms=0 300ms=0 350ms=0 400ms=0 450ms=0 500ms=0 550ms=0 600ms=0 650ms=0 700ms=0 750ms=0 800ms=0 850ms=0 900ms=0 950ms=0 1000ms=0 1050ms=0 1100ms=0 1150ms=0 1200ms=0 1250ms=0 1300ms=0 1350ms=0 1400ms=0 1450ms=0 1500ms=0 1550ms=0 1600ms=0 1650ms=0 1700ms=0 1750ms=0 1800ms=0 1850ms=0 1900ms=0 1950ms=0 2000ms=0 2050ms=0 2100ms=0 2150ms=0 2200ms=0 2250ms=0 2300ms=0 2350ms=0 2400ms=0 2450ms=0 2500ms=0 2550ms=0 2600ms=0 2650ms=0 2700ms=0 2750ms=0 2800ms=0 2850ms=0 2900ms=0 2950ms=0 3000ms=0 3050ms=0 3100ms=0 3150ms=0 3200ms=0 3250ms=0 3300ms=0 3350ms=0 3400ms=0 3450ms=0 3500ms=0 3550ms=0 3600ms=0 3650ms=0 3700ms=0 3750ms=0 3800ms=0 3850ms=0 3900ms=0 3950ms=0 4000ms=0 4050ms=0 4100ms=0 4150ms=0 4200ms=0 4250ms=0 4300ms=0 4350ms=0 4400ms=0 4450ms=0 4500ms=0 4550ms=0 4600ms=0 4650ms=0 4700ms=0 4750ms=0 4800ms=0 4850ms=0 4900ms=0 4950ms=0
+50th gpu percentile: 5ms
+90th gpu percentile: 6ms
+95th gpu percentile: 7ms
+99th gpu percentile: 8ms
+GPU HISTOGRAM: 1ms=0 2ms=18 3ms=18 4ms=7 5ms=244 6ms=64 7ms=19 8ms=4 9ms=1 10ms=0 11ms=0 12ms=0 13ms=0 14ms=0 15ms=0 16ms=0 17ms=0 18ms=0 19ms=0 20ms=0 21ms=0 22ms=0 23ms=0 24ms=0 25ms=0 4950ms=0
+
+Pipeline=Skia (OpenGL)
+Memory policy:
+  Max surface area: 2592000
+  Max resource usage: 124.42MB (x48)
+  Background retention: 50% (altUiHidden = true)
+  GPU Context timeout: 10
+Contexts: 2 (stopped = 0)
+CPU Caches:
+  Glyph Cache: 678.49 KB (1 entry)
+  Glyph Count: 140 
+Total CPU memory usage:
+  694774 bytes, 678.49 KB (0.00 bytes is purgeable)
+GPU Caches:
+  Other:
+    Other: 311.77 KB (1 entry)
+    Buffer Object: 2.50 KB (4 entries)
+    StencilAttachment: 8.00 KB (1 entry)
+  Image:
+    Texture: 13.00 MB (94 entries)
+  Scratch:
+    RenderTarget: 71.49 MB (28 entries)
+    Buffer Object: 78.03 KB (3 entries)
+    Texture: 8.18 MB (13 entries)
+Total GPU memory usage:
+  97575696 bytes, 93.06 MB (37.40 MB is purgeable)
+
+Profile data in ms:
+
+	app.sela.desktop/app.sela.android.MainActivity/android.view.ViewRootImpl@385f748 (visibility=0)
+	app.sela.desktop/app.sela.android.MainActivity/android.view.ViewRootImpl@19e1f14 (visibility=0)
+View hierarchy:
+
+  app.sela.desktop/app.sela.android.MainActivity/android.view.ViewRootImpl@385f748
+  6 views, 12.19 kB of render nodes
+
+  app.sela.desktop/app.sela.android.MainActivity/android.view.ViewRootImpl@19e1f14
+  10 views, 21.09 kB of render nodes
+
+
+Total ViewRootImpl   : 2
+Total attached Views : 16
+Total RenderNode     : 33.27 kB (used) / 85.28 kB (capacity)
+
